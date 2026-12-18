@@ -44,7 +44,7 @@ local function runQA(i)
         unlockedExtras() desktop(2)
     elseif i==13 then
         G=fresh() initPersistent() G.accepted=true U.aid=false volume() persist() startDDLC()
-    elseif i==15 then prepare("ch40_main",0,4)
+    elseif i==15 then prepare("ch40_main",0,4) G.chars={sayori=true,yuri=true,natsuki=true}
     elseif i==16 then prepare("credits",0,4)
     elseif i==17 then
         prepare("sayori_exclusive_1",0)

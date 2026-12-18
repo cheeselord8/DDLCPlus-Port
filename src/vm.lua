@@ -311,9 +311,13 @@ local function inline(b,code,content)
             p.current_monikatopic=table.remove(p.monikatopics,math.random(#p.monikatopics))
         end
     elseif b=="start" then
-        if S.pc==66 then G.flags["hxppy thxughts.png"]=true
-        elseif S.pc==82 then G.flags["CAN YOU HEAR ME.txt"]=true
-        else G.flags[string.rep("i",48)..".txt"]=true end
+        local files={[66]="hxppy thxughts.png",[82]="CAN YOU HEAR ME.txt",[88]=string.rep("i",48)..".txt"}
+        local name=assert(files[S.pc-1],"Unmapped desktop event")
+        G.flags[name]=true log("VIRTUAL CREATE "..name)
+    elseif b=="ch40_main" and G.chars.monika and not truth(G.p.monika_back) then
+        G.p.monika_back=1
+        S.message="Please stop playing with my heart.\nI don't want to come back"
+        waitStory("dialog")
     elseif b=="ch5_main" then G.flags["traceback.txt"]=true
     elseif b=="ch23_end" then
         G.flags["have a nice weekend!"]=true G.flags["hxppy thxughts.png"]=nil

@@ -50,12 +50,12 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
     def rect(self,x,y,width,height,c,a):
         if self.img is None or width<1 or height<1:return
         self.img.alpha_composite(Image.new('RGBA',(width,height),self.color(c,a)),(x,y))
-    def tick(self,k='',dt=.033,shot=None,touch=None):
+    def tick(self,k='',dt=.033,shot=None,touch=None,drag=False):
         self.t+=dt
         b={'':0,'x':0x4000,'o':8192,'sq':32768,'tri':4096,'u':16,'r':32,'d':64,'l':128,'start':8,'select':1,'L':256,'R':512}.get(k,k)
         self.calls=0
         if shot:self.img=Image.new('RGBA',(960,544),(17,24,44,255))
-        self.g.tick(self.t,dt,b,b,*(touch or (-1,-1)),bool(touch))
+        self.g.tick(self.t,dt,b,b,*(touch or (-1,-1)),bool(touch) and not drag)
         if shot:
             self.img.save(out/(shot+'.png'));self.img=None
             print(shot,self.g.U.page,self.g.U.sel,self.calls)
