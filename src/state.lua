@@ -74,24 +74,45 @@ end
 function loadSlot(i)
     local sum=activeSlot(i)
     if not sum then toast("Empty slot") return end
-    if not sum.side and (G.p.playthrough==1 or (G.p.playthrough==2 and sum.act==0)) then
+    if not sum.side and G.p.playthrough==1 and not truth(G.p.deleted_saves) then
         unlock("sayori_load_fail")
-        G.p.playthrough=2
-        G.cycle=G.cycle+1
+        prompt('File error: "characters/sayori.chr"\n\nThe file is missing or corrupt.')
         persist()
-        beginStory("ch20_main",false)
-        S.stack={{"start",81,{}}}
+        return
+    end
+    if not sum.side and G.p.autoload=="yuri_kill_2" and (G.p.yuri_kill or 0)>0 then
+        for _,n in ipairs({200,260,460,660,720,920,1120,1180,1380,1440}) do
+            if G.p.yuri_kill<n then G.p.yuri_kill=n break end
+        end
+        persist() beginStory("yuri_kill_2",false)
         return
     end
     local tmp=decode(readfile("slot"..i))
     if not tmp or not tmp.meta or not tmp.story or not Script[tmp.story.b] or not tmp.story.state or tmp.meta.cycle~=sum.cycle or not tmp.story.v then toast("This slot could not be read.") return end
     S=tmp.story
-    if not S.side then G.p.playername=tmp.meta.name end
-    S.started=T S.fx=0 S.shake=0 S.slide=0 S.time=T
+    if not S.side then
+        G.p.playername=tmp.meta.name
+        if G.p.playthrough==0 then
+            G.chars={monika=true,natsuki=true,yuri=true,sayori=true}
+            G.allowM=false G.allowS=false
+        end
+    end
+    S.v.style.normal="normal" S.v.style.edited="edited" S.v.style.default_monika="default_monika"
+    S.started=T S.fx=0 S.shake=0 S.slide=0 S.time=T S.ready=nil S.rigGrace=nil
+    if S.game then S.game.start=T S.game.bounce=0 S.game.last=0 end
     for _,a in ipairs(S.layers) do a.since=T-1 end
     U.auto=false U.hidden=false U.skip=false U.page="story" U.sel=1 U.resume=true
-    stopAudio(0) if S.music then sound(S.music,0) end
+    stopAudio(0)
+    if S.music then
+        local queued=S.queued sound(S.music,0) S.queued=queued
+    end
+    U.fast=false
     log("LOAD "..i.." "..S.b.." "..S.pc)
+    if not S.side and G.p.playthrough==0 and not truth(G.p.first_load) then
+        G.p.first_load=1
+        prompt("Hint: You can use the Skip button to fast-forward through text you’ve already read.")
+        persist()
+    end
 end
 function completion()
     local value=0
@@ -163,10 +184,17 @@ end
 function sound(key,ch,fade)
     if type(key)~="string" or key=="" then return end
     local m=ch==0 or ch==1
-    if m and S and U.page=="story" then S.music=key end
+    if m and S and U.page=="story" then
+        S.music=key S.queued=nil S.musicTime=T
+    end
     local info=Audio[key] or key
     if S and S.v and S.v.audio and type(S.v.audio[key])=="table" then info=S.v.audio[key] end
-    if not audioPlay(info,m and 0 or 1,m,fade) and info[1]~="" then log("NO AUDIO "..key) end
+    if S and S.credits and m then
+        if key=="8ff181c5bd3496a4b91e8632063b35c3" then S.creditSong=T info={"credits",0,0,0} end
+        audioPlay(info,0,false,fade)
+        return
+    end
+    if not audioPlay(info,m and 0 or 1,m and key~="t2g" and key~="t3g",fade) and info[1]~="" then log("NO AUDIO "..key) end
 end
 function uiSound(k)
     if G.settings.sound>0 then audioPlay(k or "select",2,false) end
@@ -175,6 +203,7 @@ function resetVm()
     local n=fresh()
     n.unlocks=G.unlocks n.settings=G.settings n.wall=G.wall n.mail=G.mail n.favorites=G.favorites n.playlist=G.playlist
     n.accepted=true n.starting=false n.cycle=G.cycle+1
+    n.jukeboxTime=G.jukeboxTime n.boxes=G.boxes n.loop=G.loop
     for i,t in pairs(G.slots) do if t.side then n.slots[i]=t end end
     G=n S=nil initPersistent() persist()
 end

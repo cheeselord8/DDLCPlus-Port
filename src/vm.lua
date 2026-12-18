@@ -113,6 +113,8 @@ local function fn(k,a,kw,obj)
     elseif k=="set_last" and #S.history>0 then S.history[#S.history][2]=str(a[#a])
     elseif k=="pop_call" then table.remove(S.stack)
     elseif k=="get_return_stack" then return S.stack
+    elseif k=="_UnhandledExpression_290939580" then
+        if #S.history>=37 then table.remove(S.history,#S.history-36) end
     elseif k=="_UnhandledExpression_1426355809" then
         G.p.clearall=1 for i=1,10 do if G.p.clear[i]~=1 then G.p.clearall=0 end end
     elseif k=="Return" then return x or 1
@@ -171,16 +173,24 @@ function evalExpr(e)
     end
     return pop()
 end
+function chooseSpecialPoems()
+    local pool={}
+    for i=1,11 do
+        local key="special"..(i==5 and "5b" or i)
+        if G.unlocks.special_all or not G.unlocks[key] then pool[#pool+1]=i end
+    end
+    local list={}
+    for i=1,3 do
+        list[i]=#pool>0 and table.remove(pool,math.random(#pool)) or math.random(11)
+    end
+    G.p.special_poems=list
+end
 function initPersistent()
     for k,e in pairs(Defaults) do
         local name=k:match("^persistent%.(.+)")
         if name and G.p[name]==nil then G.p[name]=evalExpr(e) end
     end
-    if type(G.p.special_poems)~="table" then
-        local a={} for i=1,11 do a[i]=i end
-        G.p.special_poems={}
-        for i=1,3 do G.p.special_poems[i]=table.remove(a,math.random(#a)) end
-    end
+    if type(G.p.special_poems)~="table" then chooseSpecialPoems() end
     G.p.content_warnings_enabled=bit(G.settings.warn)
     G.p.stab_censor=bit(G.settings.censor)
 end
@@ -237,20 +247,41 @@ local function jump(label,calling,params)
     if calling then assert(#S.stack<100,"call stack") table.insert(S.stack,{S.b,S.pc,old}) end
     S.b=e[1] S.pc=e[2]
     if label~="yuri_kill_loop" then log("LABEL "..label.." act="..str(G.p.playthrough).." depth="..#S.stack) end
-    if label=="credits" or label=="pluscredits_start" then S.credits=T end
+    if label=="credits" or label=="pluscredits_start" then
+        S.credits=T S.plus=label~="credits"
+        U.auto=false U.skip=false U.fast=false
+    elseif label=="credits2" and S.credits then
+        -- Unity's BaseCreditsManager takes over from the precredits script at the 50 second cue.
+        S.roll=T S.duration=math.max(.25,176-(T-(S.creditSong or T))) waitStory("delay")
+    elseif label=="postcredits_loop" then
+        S.credits=nil S.creditSong=nil S.roll=nil
+        stopAudio(0,1.3) S.music=nil
+    end
 end
 function beginStory(label,side)
     initPersistent()
     U.page="story" U.sel=1 U.auto=false U.skip=false U.hidden=false U.resume=nil U.fast=false
     stopAudio(0) stopAudio(1)
-    S={b=label,pc=1,stack={},side=side and label or false,history={},layers={},bg="black",order=1,started=T,time=T,slide=0,fx=0,shake=0,window=true,v={config={allow_skipping=1,skipping=0,keymap={},main_menu_music="t1"},style={},audio={},m={what_args={},display_args={}},renpy={game={preferences={}}}}}
+    S={b=label,pc=1,stack={},side=side and label or false,history={},layers={},bg="black",order=1,started=T,time=T,slide=0,fx=0,shake=0,window=true,v={config={allow_skipping=1,skipping=0,keymap={},main_menu_music="t1"},style={normal="normal",edited="edited",default_monika="default_monika"},audio={},m={what_args={},display_args={}},renpy={game={preferences={}}}}}
     for k,e in pairs(Defaults) do if not k:find("%.") then S.v[k]=evalExpr(e) end end
     for k in pairs(Audio) do S.v.audio[k]=k end
     S.v.player=G.p.playername
     if side then S.v.s_name="Sayori" S.v.m_name="Monika" S.v.n_name="Natsuki" S.v.y_name="Yuri" end
     jump(label,false)
 end
-function startDDLC()
+function interruptMonologue()
+    if not S or S.side or G.p.playthrough~=3 or truth(G.p.tried_skip)
+        or G.p.autoload~="ch30_autoload" or not truth(S.v.config.allow_skipping) then return false end
+    G.p.tried_skip=1
+    S.v.config.allow_skipping=0 S.v.config.skipping=0
+    S.stack={} S.state=nil S.window=true S.v.m_name="Monika"
+    U:autoOff()
+    jump("ch30_noskip",false)
+    pump()
+    persist()
+    return true
+end
+function startDDLC(splash)
     initPersistent()
     if G.p.playthrough==3 and not G.chars.monika and G.allowM and not truth(G.p.monika_kill) then G.p.monika_kill=1 G.p.autoload="ch30_end" end
     if G.p.autoload~="" and Entries[G.p.autoload] then beginStory(G.p.autoload,false)
@@ -258,26 +289,42 @@ function startDDLC()
         S=nil G.flags.early=true U.page="early" U.sel=1 stopAudio(0) sound("s_kill_early_bgm",0) U.early=T
     else
         S=nil U.page="title" U.sel=1 U.auto=false U.skip=false U.hidden=false
-        U.start=T U.ghost=G.p.playthrough==2 and math.random(64)==1
-        if U.ghost then unlock("special_ghost") sound("ghostmenu",0) else sound("t1",0) end
+        U.start=T U.ghost=G.p.playthrough==2 and not truth(G.p.seen_ghost_menu) and math.random(64)==1
+        G.allowS=false
+        if U.ghost then G.p.seen_ghost_menu=1 unlock("special_ghost") sound("ghostmenu",0) else sound("t1",0) end
+        if splash or U.ghost then
+            U.page="splash"
+            U.splashText=SpecialStrings[G.p.playthrough==2 and math.random(4)==1 and math.random(28,39) or 40]
+        end
     end
 end
-local function inline(b,code)
+local function inline(b,code,content)
     if b=="ch0_main" and not G.chars.monika then jump("ch0_kill",false)
     elseif b=="poem" then beginPoem()
     elseif b=="ch30_waitloop" and code:find("inlinepythonblock") then
         if S.pc>6 then
             local p=G.p
-            if #p.monikatopics==0 then for _,id in ipairs(Topics) do if id~=26 then table.insert(p.monikatopics,id) end end end
+            if #p.monikatopics==0 then
+                local blocked={[1]=true,[14]=true,[25]=true,[26]=true,[35]=true,[27]=not truth(p.seen_colors_poem)}
+                for _,id in ipairs(Topics) do if id>=1 and id<=56 and not blocked[id] then table.insert(p.monikatopics,id) end end
+            end
             p.current_monikatopic=table.remove(p.monikatopics,math.random(#p.monikatopics))
-            p.topicsplayed=p.topicsplayed+1
         end
     elseif b=="start" then
         if S.pc==66 then G.flags["hxppy thxughts.png"]=true
         elseif S.pc==82 then G.flags["CAN YOU HEAR ME.txt"]=true
         else G.flags[string.rep("i",48)..".txt"]=true end
     elseif b=="ch5_main" then G.flags["traceback.txt"]=true
-    elseif b=="yuri_kill_1" then G.flags["have a nice weekend!"]=true
+    elseif b=="ch23_end" then
+        G.flags["have a nice weekend!"]=true G.flags["hxppy thxughts.png"]=nil
+        G.flags["CAN YOU HEAR ME.txt"]=nil G.flags[string.rep("i",48)..".txt"]=nil
+    elseif b=="yuri_kill_2" then S.history={{"",content or ""}}
+    elseif b=="updateconsolehistory" then
+        local v=S.v
+        if type(v.consolehistory)~="table" then v.consolehistory={} end
+        table.insert(v.consolehistory,1,str(v.text))
+        if #v.consolehistory>5 then table.remove(v.consolehistory) end
+        v.consolehistorydisplay=table.concat(v.consolehistory,"\n")
     elseif b=="yuri_kill_3" then G.flags["have a nice weekend!"]=nil
     end
 end
@@ -296,7 +343,7 @@ local function say(op)
     waitStory("line")
     if #S.history>=150 then table.remove(S.history,1) end
     S.history[#S.history+1]={S.speaker,S.line}
-    if S.saveNext then S.saveNext=nil saveSlot(0,true) end
+    if S.saveNext then S.saveNext=nil saveSlot(37,true) end
 end
 function pump()
     if U.page~="story" or not S then return end
@@ -322,10 +369,10 @@ function pump()
         elseif t==5 then sound(op[2],op[3],op[4])
         elseif t==6 then
             stopAudio(op[2]==2 and 1 or 0,op[3])
-            if op[2]~=2 then S.music=nil end
+            if op[2]~=2 then S.music=nil S.queued=nil end
         elseif t==7 then S.queued=op[2]
         elseif t==9 then evalExpr(op[2])
-        elseif t==10 then inline(b,op[2])
+        elseif t==10 then inline(b,op[2],op[3])
         elseif t==12 then
             local label=op[2]~="" and op[2] or str(evalExpr(op[4]))
             jump(label,op[3]==1,op[5])
@@ -352,14 +399,33 @@ function advance(i)
     local state=S.state
     if state=="line" then markSeen()
     elseif state=="choice" then
-        if S.rigged then S.v._return="monika" S.rigged=nil S.fx=T+.5 end
+        if S.rigged then S.v.madechoice=({"natsuki","yuri","monika"})[i or 3] S.v._return=S.v.madechoice S.rigged=nil S.fx=T+.5 end
         local nextLine=S.choices[i or 1]
         log("CHOICE "..S.b.." "..(i or 1).." -> "..nextLine[2])
         S.pc=nextLine[2] S.choices=nil
-    elseif state=="confirm" then S.v._return=i==1 and 1 or 0
+    elseif state=="confirm" then S.v._return=(S.b=="ch23_end" or i==1) and 1 or 0
     elseif state=="still" and S.b=="poem_special_5" and T-S.time>=8 then unlock("special5b")
     end
     S.state=nil U.sel=1 U.resume=nil pump()
+end
+local function choosePage()
+    local g=S.game
+    g.glitch=nil g.noise=nil
+    if G.p.playthrough==3 then
+        g.single={}
+        for i=1,10 do
+            local s=string.gsub("Monika",".",function(v)
+                if math.random(5)==1 then return " " end
+                if math.random(5)==1 then return glitch(1) end
+                return v
+            end)
+            g.single[i]=s
+        end
+    elseif G.p.playthrough==2 and S.v.chapter>=1 and not g.corrupt and g.turn<20 then
+        for i=1,10 do
+            if math.random(401)==1 then g.glitch=i g.noise=glitch(80) break end
+        end
+    end
 end
 function beginPoem()
     waitStory("poetry")
@@ -367,28 +433,42 @@ function beginPoem()
     for i=1,#Words do a[i]=i end
     for i=#a,2,-1 do local j=math.random(i) a[i],a[j]=a[j],a[i] end
     S.game={list=a,turn=1,score={0,0,0},picks={},last=0,bounce=0,start=T}
+    choosePage()
     log("POETRY day="..S.v.chapter)
 end
 function poemWord(i)
     local g=S.game
-    if G.p.playthrough==3 then return string.rep("Monika",1+((i+g.turn)%3==0 and 1 or 0)) end
+    if G.p.playthrough==3 then return g.single and g.single[i] or "Monika" end
     if g.glitch and i==g.glitch then return g.noise end
     return Words[g.list[(g.turn-1)*10+i]][1]
 end
 function pickWord(i)
     local g=S.game local w=Words[g.list[(g.turn-1)*10+i]]
+    if g.glitch==i or G.p.playthrough==3 then w={"",0,0,0} end
     local word=w[1]
     g.picks[word]=true
     if word=="doki-doki" then unlock("poem_word_dokidoki") elseif word=="kawaii" or word=="horror" then unlock("poem_word_"..word) end
     for j=1,3 do g.score[j]=g.score[j]+w[j+1] if w[j+1]==3 then g.last=j end end
     if G.p.playthrough==3 then g.last=4 end
-    if G.p.playthrough==2 and g.last==1 then g.last=w[3]>w[4] and 2 or 3 end
-    if g.glitch==i then g.corrupt=true unlock("poem_glitch") sound("glitch1",2) else uiSound("select") end
+    if G.p.playthrough==2 then
+        g.last=w[3]>w[4] and 2 or 3
+        if S.v.chapter==2 and math.random(11)==1 then g.last=4 end
+        if g.last==3 and not truth(G.p.seen_sticker) and math.random(101)==1 then g.broken=true G.p.seen_sticker=1 else g.broken=false end
+    end
+    if g.glitch==i then g.corrupt=true unlock("poem_glitch") sound("t4g",0) uiSound("select_glitch")
+    elseif g.corrupt then
+        if not g.baa and math.random(11)==1 then g.baa=true uiSound("baa") else uiSound("select_glitch") end
+    elseif G.p.playthrough~=3 then uiSound("select") end
     g.bounce=T g.turn=g.turn+1 U.sel=1
-    g.glitch=nil
-    if g.turn<=20 then
-        if G.p.playthrough==2 and S.v.chapter>=1 and math.random(40)==1 then g.glitch=math.random(10) g.noise=glitch(10) end
-        return
+    if g.turn<=20 then choosePage() return end
+    local girls={"sayori","natsuki","yuri"}
+    G.p.perfect_poem="None"
+    for j,k in ipairs(girls) do
+        if g.score[j]>=60 then
+            G.p.perfect_poem=k:gsub("^%l",string.upper)
+            unlock("perfect_poem_"..k)
+        end
+        if G.p.playthrough==0 and S.v.chapter==1 and k==S.v.ch1_choice then g.score[j]=g.score[j]+5 end
     end
     local a,b,c=table.unpack(g.score)
     local winner=c>=b and "yuri" or "natsuki"
@@ -398,10 +478,8 @@ function pickWord(i)
     elseif d<=3 then
         S.v.poemwinner[d]=winner
         local var=winner:sub(1,1).."_appeal" S.v[var]=S.v[var]+1
-        G.p.perfect_poem="None"
-        for j,k in ipairs({"sayori","natsuki","yuri"}) do
+        for j,k in ipairs(girls) do
             local v=g.score[j]
-            if v==60 then G.p.perfect_poem=k:gsub("^%l",string.upper) end
             S.v[k:sub(1,1).."_poemappeal"][d]=(winner==k or v>45) and 1 or v<29 and -1 or 0
         end
         local visited={} for n=1,d do visited[S.v.poemwinner[n]]=true end

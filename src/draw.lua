@@ -20,8 +20,15 @@ function cover(name,alpha)
     if Tex[name] then img(name,0,2,960,540,alpha) return true end
 end
 local function chars(s) return s:gmatch(utf8.charpattern) end
+if bitmapFont then
+    for name,f in pairs(Fonts) do
+        local p=Tex["font/"..name]
+        f[3]=bitmapFont(f[2],p[1],p[2],f[1],p[3],p[4])
+    end
+end
 function width(s,font,size)
     local f=Fonts[font or "ui"]
+    if f[3] then return typeset(f[3],s,size or f[1]) end
     local n=0
     for ch in chars(s) do local g=f[2][ch] or f[2]["?"] n=n+g[7] end
     return n*(size or f[1])/f[1]
@@ -30,6 +37,9 @@ function label(text,x,y,font,size,color,align,maxWidth,alpha)
     if not text or text=="" then return end
     font=font or "ui"
     local f=Fonts[font]
+    if f[3] then
+        return typeset(f[3],text,size or f[1],x,y,color or WHITE,align=="center" and .5 or align=="right" and 1 or 0,maxWidth or 0,alpha or 255)
+    end
     local p=Tex["font/"..font]
     local sc=(size or f[1])/f[1]
     if maxWidth or align then
@@ -47,7 +57,10 @@ function label(text,x,y,font,size,color,align,maxWidth,alpha)
     end
     return x
 end
+local wrapped,keys,labelIndex={},{},0
 function wrap(text,font,size,limit)
+    local id=font.."|"..size.."|"..limit.."|"..text
+    if wrapped[id] then return wrapped[id] end
     local r={}
     for row in (text.."\n"):gmatch("(.-)\n") do
         local s,len="",0
@@ -68,6 +81,9 @@ function wrap(text,font,size,limit)
         end
         r[#r+1]=s
     end
+    labelIndex=labelIndex%100+1
+    if keys[labelIndex] then wrapped[keys[labelIndex]]=nil end
+    keys[labelIndex]=id wrapped[id]=r
     return r
 end
 function paragraph(text,x,y,font,size,color,maxWidth,lh,count,scroll,align)

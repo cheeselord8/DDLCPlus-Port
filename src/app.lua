@@ -6,7 +6,7 @@ loadProfile()
 initPersistent()
 volume()
 if G.accepted then
-    if G.starting then startDDLC() else desktop() end
+    if G.starting then startDDLC(true) else bootDesktop() end
 else U.sel=1 end
 function move(k,n,cols,cycle)
     if n==0 then return end
@@ -35,7 +35,11 @@ function tick(t,delta,new,held,x,y,touch)
         local d=U.dialog
         if d.no and (k.left or k.right or k.up or k.down) then d.sel=3-d.sel end
         if type(tap)=="number" then d.sel=tap k.ok=true end
-        if k.ok or k.back then U.dialog=nil if d.fn and d.sel==1 and not k.back then d.fn() end end
+        if k.ok or k.back then
+            U.dialog=nil
+            if d.fn and d.sel==1 and not k.back then d.fn()
+            elseif d.cancel then d.cancel() end
+        end
     elseif qaEvent and qaEvent(k) then
     elseif U.page=="story" then storyInput(k,dt)
     else
@@ -47,8 +51,8 @@ function tick(t,delta,new,held,x,y,touch)
     if U.page=="story" then drawStory() else drawMenu() end
     if drawQA then drawQA() end
     drawInfo()
-    if new~=0 or touch or U.last~=U.page or (S and S.state~=U.lastState) then
-        U.last=U.page U.lastState=S and S.state
+    if new~=0 or touch or U.last~=U.page or (S and (S.state~=U.lastState or (S.pc~=U.lastPc or S.b~=U.lastBlock) and not S.b:find('yuri_kill_2'))) then
+        U.last=U.page U.lastState=S and S.state U.lastPc=S and S.pc U.lastBlock=S and S.b
         log("STATE "..U.page.." sel="..U.sel.." "..(S and (S.b..":"..S.pc.." "..tostring(S.state).." "..(S.game and S.game.turn or "")) or "").." act="..str(G.p.playthrough)..(U.dialog and " confirm" or ""))
     end
     if G.dirty and T>(U.lastPersist or 0)+3 then G.dirty=false U.lastPersist=T persist() end

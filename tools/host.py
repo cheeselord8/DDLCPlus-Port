@@ -6,7 +6,7 @@ w=Path('work')
 out=w/'host'
 out.mkdir(exist_ok=True)
 class Host:
-    def __init__(self,qa=True,verbose=False):
+    def __init__(self,qa=True,verbose=False,source=False):
         self.lua=LuaRuntime(unpack_returned_tuples=True)
         self.g=self.lua.globals()
         self.media=(w/'media.bin').open('rb')
@@ -25,9 +25,16 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
         self.g.ArchiveLength=(w/'media.bin').stat().st_size
         self.g.Version='01.00-QA' if qa else '01.00'
         self.g.T=self.t
-        self.lua.execute((w/('DDLPQ0001' if qa else 'DDLP00001')/'bundle.lua').read_text(encoding='utf8'))
+        if source:
+            names=['work/game/assets.lua','work/game/script.lua','src/state.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
+            if qa:names+=['src/qa.lua']
+            names+=['src/app.lua']
+            self.lua.execute('\n'.join(Path(n).read_text(encoding='utf8') for n in names))
+        else:
+            self.lua.execute((w/('DDLPQ0001' if qa else 'DDLP00001')/'bundle.lua').read_text(encoding='utf8'))
     @functools.lru_cache(maxsize=85)
     def bitmap(self,off,n):
+        if off==-1:return Image.open(w/'game/hidden.png').convert('RGBA')
         self.media.seek(off)
         return Image.open(io.BytesIO(self.media.read(n))).convert('RGBA')
     def color(self,c,a=255):
@@ -61,6 +68,7 @@ if __name__=='__main__':
     h=Host()
     h.tick(shot='warning')
     h.press('x')
+    if h.g.U.page=='splash':h.press('x')
     h.tick(dt=.65,shot='title')
     h.press('x')
     h.tick(shot='name')

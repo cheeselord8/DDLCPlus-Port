@@ -21,8 +21,10 @@ function settingsFrom(origin)
     U.origin=origin U.originSel=U.sel page("settings")
 end
 local function newGame()
-    if G.p.playthrough==0 then U.text="" page("name")
-    else beginStory("start",false) end
+    chooseSpecialPoems()
+    if G.p.playthrough==1 or G.p.playthrough==2 then unlock("act_2") end
+    if G.p.playthrough==0 and (G.p.playername or "")=="" then U.text="" page("name")
+    else persist() beginStory("start",false) end
 end
 local function finishName()
     if not U.text:match("%S") then toast("Enter a name first.") return end
@@ -89,6 +91,7 @@ end
 local function slotInput(k)
     if k.back then backMenu() return end
     if k.l or k.r or k.tap=="prev" or k.tap=="next" then U.bank=(U.bank+((k.l or k.tap=="prev") and -1 or 1))%6 U.sel=1 return end
+    if not U.saving and (k.select or k.tap=="autoslot") then loadSlot(37) return end
     if k.tri or k.tap=="quick" then
         if U.saving then if saveSlot(0) then backStory() end else loadSlot(0) end
         return
@@ -106,14 +109,18 @@ local function slotInput(k)
 end
 function menuInput(k)
     local p=U.page
-    if p=="welcome" then
+    if p=="splash" then
+        if k.ok or k.start or k.touch or k.back or T-U.start>=(U.ghost and 4 or 6.5) then
+            U.start=T page("title")
+        end
+    elseif p=="welcome" then
         if k.left or k.right then U.sel=3-U.sel end
         if type(k.tap)=="number" then U.sel=k.tap k.ok=true end
         if k.ok then
-            if U.sel==1 then G.accepted=true G.starting=true persist() startDDLC() else askExit() end
+            if U.sel==1 then G.accepted=true G.starting=true persist() startDDLC(true) else askExit() end
         end
     elseif p=="title" then
-        if k.back then page("desktop",1) stopAudio(0) G.starting=false persist() return end
+        if k.back then desktop() return end
         move(k,#titleActions,1,true)
         if k.ok then
             if U.sel==1 then newGame()
@@ -145,6 +152,7 @@ function menuInput(k)
                 end,"Return","Cancel")
             else
                 prompt("Exit to the desktop? Save first to keep your place.",function() desktop(S.side and 2 or 1) end,"Exit","Cancel")
+                U.dialog.cancel=function() unlock("dont_quit") end
             end
         end
     elseif p=="history" then
@@ -215,7 +223,7 @@ local function drawSettings()
     end
 end
 local function drawSlots()
-    panel((U.saving and "Save Game" or "Load Game").."     "..(U.bank+1).." / 6","L / R  Page     Square  Delete     Triangle  Quick slot")
+    panel((U.saving and "Save Game" or "Load Game").."     "..(U.bank+1).." / 6","L / R  Page     Square  Delete     Triangle  Quick slot"..(U.saving and "" or "     Select  Autosave"))
     label("<",795,42,"menu",26,ROSE) label(">",874,42,"menu",26,ROSE)
     hit("prev",757,30,78,58) hit("next",835,30,80,58)
     for i=1,6 do
@@ -236,13 +244,28 @@ local function drawSlots()
     end
     local auto=activeSlot(0)
     label("Quick slot     "..(auto and auto.stamp or "Empty"),55,429,"ui",19,ROSE)
-    hit("quick",45,418,467,44)
+    hit("quick",45,418,406,44)
+    local s=activeSlot(37)
+    label("Autosave     "..(s and s.stamp or "Empty"),487,429,"ui",19,U.saving and 0x9a7588 or ROSE)
+    if not U.saving then hit("autoslot",475,418,405,44) end
 end
 function drawMenu()
     local p=U.page
     if p=="welcome" then
         movingDots()
         modal("This game is not suitable for children or those who are easily disturbed.\n\nIt contains depictions of depression, self-harm and suicide. You can enable content warnings and reduce graphic effects in Settings.\n\nDo you wish to continue?","Continue","Quit",U.sel)
+    elseif p=="splash" then
+        local t=T-U.start
+        box(0,0,W,H,U.ghost and 0 or WHITE)
+        if U.ghost then
+            if t>1 then label("END",480,234,"mono",51,WHITE,"center") end
+        elseif t<=3.5 then cover("bg/splash-comp",clamp(math.min(t,3.5-t)*510,0,255))
+        else
+            local rows=wrap(U.splashText,"dark",28,865)
+            for i,s in ipairs(rows) do
+                label(s,480,270+(i-1-#rows*.5)*35,"dark",28,0,"center",875,clamp(math.min(t-3.5,6.5-t)*510,0,255))
+            end
+        end
     elseif p=="title" then titleArt()
     elseif p=="early" then
         box(0,0,W,H,0x080808) img("cg/s_kill_early",407,20,146,514)

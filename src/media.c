@@ -25,6 +25,7 @@ extern uint32_t frame;
 #define MEDIA "app0:media.bin"
 static uint32_t media_size;
 static SceUID imgfd=-1;
+extern unsigned char virtual_png[],virtual_png_end[];
 static unsigned char *read_range(SceUID fd,int off,int len) {
     if(fd<0 || len<1 || len>12000000 || off<8 || (uint64_t)off+len>media_size) return NULL;
     unsigned char *data=malloc(len);
@@ -52,11 +53,12 @@ static vita2d_texture *image(int off, int len){
         if(c->offset==off) { last=j;c->used=frame;return c->image; }
     }
     if(free_slot<0) return NULL;
-    unsigned char *data=read_range(imgfd,off,len);
+    const int embedded=(off==-1 && virtual_png_end-virtual_png==len);
+    unsigned char *data=embedded ? virtual_png:read_range(imgfd,off,len);
     if(!data) return NULL;
     int w,h,n;
     unsigned char *pixels=stbi_load_from_memory(data,len,&w,&h,&n,4);
-    free(data);
+    if(!embedded) free(data);
     if(!pixels) {tracef("texture decode failed %d %d",off,len);return NULL;}
     vita2d_texture *tex=vita2d_create_empty_texture(w,h);
     if(!tex) {free(pixels);tracef("texture allocation failed %dx%d",w,h);return NULL;}
@@ -90,6 +92,7 @@ static uint32_t tint(int rgb,int alpha){
 }
 #define NUM(i) ((float)lua_tonumber(L,i))
 #define INT(i) ((int)lua_tonumber(L,i))
+#include "text.h"
 static int l_blit(lua_State *L){
     float x=NUM(3),y=NUM(4),w=NUM(5),h=NUM(6);
     int alpha=INT(8);
@@ -207,6 +210,7 @@ int media_init(lua_State *L){
     lua_pushinteger(L,media_size);lua_setglobal(L,"ArchiveLength");
     lua_register(L,"blit",l_blit);lua_register(L,"rect",l_rect);lua_register(L,"voice",l_voice);
     lua_register(L,"mixvol",l_vol);lua_register(L,"audioState",l_audio);
+    lua_register(L,"bitmapFont",l_font);lua_register(L,"typeset",l_typeset);
     mutex=sceKernelCreateMutex("DDLP voice",0,0,NULL);
     if(mutex>=0){
         running=1;

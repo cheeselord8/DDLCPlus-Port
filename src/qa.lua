@@ -1,5 +1,12 @@
 -- This source is omitted completely from production packages.
-local qaList={"Return without changes","Club members","Poetry game","Poem sharing","Branching choice","Read a poem","Special poem","Act 2 poetry","Act 3 poetry","Monika desktop event","Final message","Unlock Plus extras","Reset QA profile","Act 2 choices","Act 4","Credits","Side Story unlock"}
+local qaList={
+    "Return without changes","Club members","Poetry game","Poem sharing","Branching choice",
+    "Read a poem","Special poem","Act 2 poetry","Act 3 poetry","Monika desktop event",
+    "Final message","Unlock Plus extras","Reset QA profile","Act 2 choices","Act 4",
+    "Credits","Side Story unlock","End of Trust, part 1","Long poem","Special poem timer",
+    "End of Act 1","Rigged menu","Weekend","Monika conversation","End of Equals",
+    "Virtual desktop files","Corrupt poem word","Act 3 transition","Clear all ending","Early deletion"
+}
 local function prepare(b,pc,act)
     G.p.playername="Player" G.p.playthrough=act or 0 G.p.autoload=""
     G.p.monika_kill=0
@@ -19,7 +26,9 @@ local function runQA(i)
     elseif i==3 or i==8 or i==9 then
         prepare("poem",0,i==8 and 2 or i==9 and 3 or 0)
         S.v.chapter=i==8 and 2 or 0
-        S.stack={{"start",i==3 and 50 or i==8 and 94 or 114,{}}}
+        S.stack={{"start",i==3 and 50 or 94,{}}}
+        if i==9 then S.stack={{"ch30_main2",63,{}}} G.chars={monika=true} G.allowM=true end
+        if i==8 then G.chars={monika=true,natsuki=true,yuri=true} end
     elseif i==4 then prepare("poemresponse_start",0) S.stack={{"start",53,{}}}
     elseif i==5 or i==14 then prepare(i==5 and "ch1_end" or "ch21_end",i==5 and 169 or 188,i==5 and 0 or 2)
         showLayer("natsuki","1g","i22","",2,"","master")
@@ -40,6 +49,47 @@ local function runQA(i)
     elseif i==17 then
         prepare("sayori_exclusive_1",0)
         for ii,op in ipairs(Script[S.b]) do if op[1]==31 and op[2]=="sayori_exclusive1" then S.pc=ii break end end
+    elseif i==18 then
+        beginStory("sm2",true) S.pc=351 S.bg="bg club_day" S.side="sm1"
+        showLayer("monika","1p","i11","",2,"","master")
+    elseif i==19 then
+        prepare("ch2_s_end",0) showLayer("sayori","1b","i11","",2,"","master")
+    elseif i==20 then
+        prepare("poem_special_5",0,2)
+    elseif i==21 then
+        prepare("ch5_main",284,1) G.chars.sayori=nil G.allowM=false G.p.deleted_saves=0
+        S.bg="black" S.v.chapter=5 S.stack={{"start",69,{}}}
+    elseif i==22 then
+        prepare("ch23_end",145,2)
+        showLayer("natsuki","1g","i31","",2,"","master")
+        showLayer("monika","4b","i32","",2,"","master")
+        showLayer("yuri","1a","i33","",2,"","master")
+    elseif i==23 then
+        prepare("yuri_kill_2",0,2)
+        G.p.yuri_kill=1429 G.flags["have a nice weekend!"]=true
+    elseif i==24 then
+        prepare("ch30_postpoem",10,3) G.p.tried_skip=0
+        G.chars={monika=true} G.allowM=true G.p.autoload="ch30_autoload"
+        S.v.config.allow_skipping=1 S.v.style.say_dialogue="default_monika"
+        pump() S.pc=59
+    elseif i==25 then
+        beginStory("epilogue",true) S.pc=373
+    elseif i==26 then
+        S=nil G.p.playthrough=2 G.p.autoload=""
+        G.flags["hxppy thxughts.png"]=true G.flags["traceback.txt"]=true
+        G.flags["CAN YOU HEAR ME.txt"]=true desktop(3)
+    elseif i==27 then
+        prepare("poem",0,2) S.v.chapter=2 S.stack={{"start",94,{}}}
+        pump()
+        if S.game then S.game.glitch=1 S.game.noise=glitch(80) end
+    elseif i==28 then prepare("ch30_end_2",54,3)
+    elseif i==29 then
+        prepare("ch40_main",543,4) G.p.clearall=1 G.p.clear={1,1,1,1,1,1,1,1,1,1}
+        S.bg="black" S.stack={{"start",119,{}}}
+    elseif i==30 then
+        S=nil G.p.autoload="" G.p.playthrough=0 G.p.playername=""
+        G.chars={sayori=true,yuri=true,natsuki=true,monika=true}
+        G.allowM=true G.allowS=false desktop(3)
     end
     if S then pump() end
 end
@@ -50,14 +100,15 @@ function qaEvent(k)
         end
         return false
     end
+    if k.l or k.r then U.sel=(U.sel-1+(k.r and 10 or -10))%#qaList+1 end
     move(k,#qaList,1,true)
-    if k.back then page(U.qaFrom) elseif k.ok then runQA(U.sel) end
+    if k.back or k.tap=="back" then page(U.qaFrom) elseif k.ok then runQA(U.sel) end
     return true
 end
 function drawQA()
     if U.page=="qa" then
-        osWindow("QA checkpoints","QA profile only","X  Run fixture     Select opens this list on title, desktop or pause")
-        local off=scrollStart(#qaList,10)
+        osWindow("QA checkpoints","QA profile only","X  Run fixture     L / R  Page     Select on title, desktop or pause")
+        local off=((U.sel-1)//10)*10
         for i=1,10 do local n=i+off osRow(n,qaList[n],tostring(n),34,78+(i-1)*41,880,41,n==U.sel) end
     else
         local text=U.aid and "QA  •  CHECKPOINT" or "QA  •  MANUAL"

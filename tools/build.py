@@ -20,7 +20,8 @@ def run(*a):
 flags=['-std=gnu11','-O3','-ffunction-sections','-fdata-sections','-fno-strict-aliasing','-fcommon','-I'+str(lua),'-I'+str(vita/'include'),'-Ithird_party','-D_DEFAULT_SOURCE','-Wno-incompatible-pointer-types']
 def compile_one(p):
     obj=(out if p.name=='main.c' else common)/(p.stem+'.o')
-    if not obj.exists() or obj.stat().st_mtime<max(p.stat().st_mtime,Path(__file__).stat().st_mtime):
+    headers=[Path('src/text.h')] if p.name=='media.c' else []
+    if not obj.exists() or obj.stat().st_mtime<max(q.stat().st_mtime for q in [p,Path(__file__),*headers]):
         args=[*flags]
         if p.name=='main.c':args.extend(['-DBUILD="'+version+('-QA' if qa else '')+'"']+(['-DQA'] if qa else []))
         run('arm-vita-eabi-gcc',*args,'-c',p,'-o',obj)
@@ -51,7 +52,7 @@ def build():
         from lupa.lua54 import LuaRuntime
         LuaRuntime().compile(code)
     (out/'bundle.lua').write_bytes(code)
-    (out/'embed.S').write_text('.section .rodata\n.balign 4\n.global game_start\n.global game_end\ngame_start:\n.incbin "'+out.as_posix()+'/bundle.lua"\ngame_end:\n')
+    (out/'embed.S').write_text('.section .rodata\n.balign 4\n.global game_start\n.global game_end\ngame_start:\n.incbin "'+out.as_posix()+'/bundle.lua"\ngame_end:\n.balign 4\n.global virtual_png\n.global virtual_png_end\nvirtual_png:\n.incbin "work/game/hidden.png"\nvirtual_png_end:\n')
     libs='m SceDisplay_stub SceGxm_stub SceIofilemgr_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub SceAudio_stub SceKernelThreadMgr_stub SceRtc_stub SceLibKernel_stub SceProcessmgr_stub'
     run('arm-vita-eabi-gcc','-Wl,-q,-z,nocopyreloc,--gc-sections',*objs,out/'embed.S',*sorted((vita/'shader/compiled').glob('*.o')),*['-l'+l for l in libs.split()],'-o',out/'game.elf')
     run('vita-elf-create',out/'game.elf',out/'game.velf')

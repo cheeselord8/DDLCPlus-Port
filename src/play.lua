@@ -63,25 +63,131 @@ local function sceneImage(key,alpha,tm)
         end
     end
 end
-local function credits()
-    local t=T-(S.credits or S.time)
-    local plus=S.b=="pluscredits" or S.b=="pluscredits_start"
-    local scenes=plus and {"gallery/gallery_sm","gallery/gallery_sy","gallery/gallery_nm","gallery/gallery_sn","gallery/gallery_ym","gallery/gallery_ny","gallery/gallery_epilogue"} or nil
-    local n=math.floor(math.max(0,t-(plus and 15 or 40))/9.6)
-    if plus then cover(scenes[(n%#scenes)+1])
-    elseif t>=40 then cover("cg/credits/cred"..((n%10)+1)..(G.p.clear[n%10+1]==1 and "" or "b"))
-    else box(0,0,960,544,0) end
-    box(0,0,W,H,0x151526,110)
-    img("gui/logo",411,38,138,138)
-    label(plus and "Doki Doki Literature Club Plus!" or "Doki Doki Literature Club!",480,192,"round",34,WHITE,"center")
-    local groups={{"Created by","Team Salvato"},{"Writing, programming and music","Dan Salvato"},{"Character art","Satchely"},{"Background art","Velinquent"},{"DDLC Plus!","Team Salvato   /   Serenity Forge"},{"Music","Dan Salvato   /   Nikki Kaelar"},{"Special thanks",G.p.playername}}
-    local group=groups[1+(math.floor(t/6)%#groups)]
-    label(group[1],480,317,"ui",23,WHITE,"center")
-    label(group[2],480,357,"head",35,WHITE,"center",875)
+local spoken={9.35,12.75,14.95,21.55,26.05,28.45,31.45,35.45}
+local lyricTimes={10.30,11.4,13.7,19.3,20.55,22.9,27.9,32.3,36.8,41.2,42.7}
+local function preCredits()
+    box(0,0,W,H,0)
+    if S.creditSong then
+        local t=T-S.creditSong
+        for i,k in ipairs(lyricTimes) do
+            local row=i<=3 and 1 or i<=6 and 2 or i-4
+            local dy=90+row*49
+            local s=SpecialStrings[i+59]:gsub("^ ","")
+            if i==2 or i==3 or i==5 or i==6 then s=" "..s end
+            local begin=i<=3 and 1 or i<=6 and 4 or i
+            local finish=i<=3 and 3 or i<=6 and 6 or i
+            local x=480
+            for j=begin,finish do
+                local len=width(SpecialStrings[j+59]:gsub("^ ",""),"m1",32)+(j>begin and width(" ","m1",32) or 0)
+                x=x+((j<i) and .5 or -.5)*len
+            end
+            if t>=k and t<49.95 then
+                local n=utf8.len(s) or #s
+                label(utfcut(s,round(n*clamp((t-k)/math.max(.6,(lyricTimes[i+1] or 46)-k-.15),0,1))),x,dy,"m1",32,WHITE,nil,890,255*clamp((49.95-t)/1.8,0,1))
+            end
+        end
+    else
+        local t=T-S.credits
+        if t<9.3 then
+            local n=G.settings.censor and 1 or 1+math.floor(t*4.5)%4
+            cover("bg/end-glitch"..n,math.min(210,t*280,(9.35-t)*90))
+            if not G.settings.censor then
+                cover("bg/noise"..(math.floor(t*13)%4+1),clamp((9.3-t)*10,0,61))
+            end
+        end
+        for j,k in ipairs(spoken) do
+            if t>=k and t<(spoken[j+1] or 41) then
+                local lines=wrap(SpecialStrings[j+538],"ui",25,805)
+                paragraph(lines,480,422-(#lines-1)*15,"ui",25,WHITE,815,30,4,0,"center")
+            end
+        end
+    end
 end
+local function rollText(rows,x,t,period,plus)
+    local count=#rows
+    local h=count<=3 and 47 or count<=11 and 32 or 25
+    local size=h==47 and 29 or h==32 and 22 or 18
+    local height=h*count
+    local y=height<=451 and 265-height/2 or 49-(height-435)*clamp((t-.75)/(period-1.6),0,1)
+    local opacity=clamp(math.min(t,period-t)*2.8,0,1)
+    x=x+(1-opacity)*(x<480 and -30 or 30)
+    for i,r in ipairs(rows) do
+        local dy=y+(i-1)*h
+        if dy>5 and dy<517 then
+            local alpha=opacity*clamp(math.min(dy-5,517-dy)/37,0,1)
+            local title=r[2]~=0 and r[1]~="[player name]" and not (count<=3 and i>1)
+            local color=title and (plus and 0xc34685 or 0xff9ecb) or plus and INK or WHITE
+            local str=r[1]=="[player name]" and G.p.playername or r[1]
+            label(str,x,dy,title and "ui" or "head",size,color,"center",426,alpha*255)
+        end
+    end
+end
+local function credits()
+    local plus=S.plus
+    local elapsed=plus and T-S.credits or T-(S.roll or S.credits)
+    if not plus and not S.roll then preCredits() return end
+    if plus and elapsed<18.9 then
+        local back={"club","corridor","residential","epilogue"}
+        local i=math.min(4,math.floor(elapsed/4.7)+1)
+        local k=clamp((elapsed-(i-1)*4.7)*.4,0,1)
+        box(0,0,W,H,0)
+        if i>1 then cover("plus_credits/"..back[i-1]) end
+        cover("plus_credits/"..back[i],k*255)
+        if elapsed>14.1 then box(0,0,W,H,WHITE,clamp((elapsed-14.1)*70,0,255)) end
+        return
+    end
+    local t=plus and elapsed-18.9 or elapsed
+    local period=plus and 9.6 or 10.1
+    local n=math.floor(t/period)+1
+    local part=t%period
+    box(0,0,W,H,plus and WHITE or 0x09070a)
+    if n>12 then
+        local k=t-12*period
+        if plus and k>5 then cover("plus_credits/epilogue",clamp((k-5)*280,0,255))
+        else
+            local logo=plus and "plus_credits/teamsalvatologo" or "plus_credits/teamsalvatologo_white"
+            local tex=Tex[logo]
+            if tex then local h=425*tex[4]/tex[3] img(logo,267,272-h/2,425,h,clamp(k*300,0,255)) end
+        end
+        if plus and k>10 then box(0,0,W,H,0,clamp((k-10)*115,0,255)) end
+        return
+    end
+    local left=(n%2==0)
+    local x=left and 237 or 723
+    local fade=clamp(math.min(part,period-part)*1.8,0,1)
+    local ax=x+(1-fade)*(left and -52 or 52)
+    if plus then
+        local item=Images["pluscredits_cg"..n]
+        if item then
+            local key=item[1][1] local image=Tex[key]
+            if image then
+                local w=455 local h=w*image[4]/image[3]
+                if h>522 then w=w*522/h h=522 end
+                img(key,ax-w*.5,272-h*.5,w,h,fade*255)
+            end
+        end
+    elseif n<=10 then
+        local seen=truth(G.p.clear[n]) or truth(G.p.clearall)
+        if S.lastSlide~=n then S.lastSlide=n uiSound("page_turn") end
+        local key="cg/credits/cred"..n..(seen and "" or "b")
+        local w=438 local h=246
+        box(ax-w/2-5,137,w+10,h+10,WHITE,fade*255)
+        img(key,ax-w/2,142,w,h,fade*255)
+        if part>period-2.7 and not truth(G.p.clearall) then
+            local a=clamp((part-period+2.7)*2,0,1)
+            box(ax-w/2-6,136,(w+12)*a,h+12,0x09070a)
+            label("Image not found",ax,254,"mono",18,0xaaaaaa,"center",390,fade*255*a)
+            label("> deleting image "..n.."...",ax,416,"mono",14,WHITE,"center",418,fade*255)
+        end
+    else
+        img("gui/logo",ax-142,127,284,284,fade*255)
+    end
+    rollText(plus and CreditRoll.Plus[n] or CreditRoll.Base[n],960-x,part,period,plus)
+end
+
 function drawStage()
     box(0,0,W,H,0)
-    if S.credits and (S.b=="credits" or S.b:find("^pluscredits")) then credits() return end
+    if S.credits and (S.b=="credits" or S.b=="credits2" or S.b:find("^pluscredits")) then credits() return end
     sceneImage(S.bg)
     for _,p in ipairs(S.layers) do
         local name=p.name local elapsed=T-p.since
@@ -131,10 +237,11 @@ local function drawText()
     end
     local layout=lineRows()
     local left=math.floor(S.progress or 0)
+    if left>=(utf8.len(S.line) or #S.line) then left=math.huge end
     local dark=S.v.style.say_dialogue=="edited"
     for i,r in ipairs(layout.rows) do
         if left<=0 then break end
-        label(utfcut(r,left),106,398+(i-1)*26,dark and "dark" or "say",layout.size,dark and 0 or WHITE,nil,750)
+        label(left>=#r and r or utfcut(r,left),106,398+(i-1)*26,dark and "dark" or "say",layout.size,dark and (G.settings.contrast and 0xffc7e4 or 0) or WHITE,nil,750)
         left=left-(utf8.len(r) or 0)-1
     end
     if S.progress>=(utf8.len(S.line) or 0) then
@@ -154,18 +261,19 @@ local function drawText()
 end
 local function drawChoices()
     local list=S.choices or {{"Natsuki."},{"Yuri."}}
-    local y=230-#list*32
+    local stride=math.min(65,math.floor(488/#list))
+    local bh=math.min(49,stride-5)
+    local y=math.max(25,230-#list*32)
     local shake=clamp(S.v.menu_clicked or 0,0,9)
     for i,p in ipairs(list) do
         local x=480+math.sin(T*24+i)*shake
         local w=clamp(width(p[1],"dark",22)+100,475,805)
         local on=U.sel==i and not S.fake
-        if S.rigged and i==3 then on=true end
-        local dy=y+(i-1)*65
-        box(x-w/2,dy,w,49,on and 0xff9dc8 or WHITE)
-        border(x-w/2,dy,w,49,on and ROSE or 0xffaed5,4)
-        label(p[1],x,dy+13,"dark",22,INK,"center",w-32)
-        hit(i,x-w/2,dy,w,49)
+        local dy=y+(i-1)*stride
+        box(x-w/2,dy,w,bh,on and 0xff9dc8 or WHITE)
+        border(x-w/2,dy,w,bh,on and ROSE or 0xffaed5,4)
+        label(p[1],x,dy+(bh-23)*.5,"dark",22,INK,"center",w-32)
+        hit(i,x-w/2,dy,w,bh)
     end
 end
 local function drawPoetry()
@@ -180,11 +288,15 @@ local function drawPoetry()
         hit(i,x,y,239,55)
     end
     local cast=G.p.playthrough==3 and {{4,109,"m"}} or G.p.playthrough==0 and {{1,6,"s"},{2,112,"n"},{3,216,"y"}} or {{2,68,"n"},{3,183,S.v.chapter==2 and "y_cut" or "y"}}
+    if g.corrupt then cast={{3,121,"y"}} end
+    if not g.corrupt and G.p.playthrough==2 and g.last==4 and T-g.bounce<.48 then cast[#cast+1]={4,7,"m"} end
     for _,a in ipairs(cast) do
         local jump=g.last==a[1] and clamp((T-g.bounce)*2.1,0,1) or 1
         local move=math.sin(jump*math.pi)*79
         local key=a[3]=="y_cut" and "y_sticker_cut" or a[3].."_sticker"
         local texture="gui/"..key.."_"..(jump<1 and 2 or 1)
+        if a[1]==3 and g.corrupt then texture="gui/y_sticker_1_broken" end
+        if a[1]==3 and g.broken and jump<1 then texture="gui/y_sticker_2g" end
         local p=Tex[texture]
         if p then img(texture,a[2],370-move+3*math.sin(2*T+a[1]),112,112*p[4]/p[3]) end
     end
@@ -234,7 +346,7 @@ function drawStory()
 end
 local function clickQuick(i)
     if i==1 then openHistory()
-    elseif i==2 then U.skip=not U.skip U.auto=false
+    elseif i==2 then if not interruptMonologue() then U.skip=not U.skip U.auto=false end
     elseif i==3 then U.auto=not U.auto U.skip=false
     elseif i==4 or i==5 then
         if G.p.playthrough==3 and not S.side then toast("Unavailable in this scene.") return end
@@ -253,9 +365,7 @@ function storyInput(k,dt)
     if type(k.tap)=="string" and k.tap:sub(1,1)=="q" then clickQuick(tonumber(k.tap:sub(2))) return end
     if k.select and state=="line" and (S.side or G.p.playthrough~=3) and S.v.quick_menu==1 then saveSlot(0) return end
     if k.sq and state=="line" then U.auto=not U.auto U.skip=false end
-    if k.r and G.p.playthrough==3 and S.b:match("^ch30_") and not truth(G.p.tried_skip) and G.p.autoload=="ch30_autoload" then
-        beginStory("ch30_noskip",false) pump() return
-    end
+    if k.r and interruptMonologue() then return end
     U.fast=(k.rHeld or U.skip) and truth(S.v.config.allow_skipping) and (G.settings.skip or wasSeen() or S.b=="yuri_kill_2")
     S.v.config.skipping=U.fast and 1 or 0
     if U.skip and not U.fast then U.skip=false toast("Skipping stops at unread text.") end
@@ -282,10 +392,13 @@ function storyInput(k,dt)
     elseif state=="choice" then
         move(k,#S.choices,1,true)
         S.progress=10000
-        if S.rigged and T-S.time>.5 then U.sel=3 end
+        if S.rigged then
+            if k.up or k.down then S.rigGrace=T+.32 end
+            if not k.touch and T>math.max(S.rigGrace or 0,S.time+.5) then U.sel=3 end
+        end
         if k.ok then uiSound() advance(U.sel) end
     elseif state=="delay" then
-        if S.duration<=T-S.time or k.ok or k.touch or U.fast then advance() end
+        if S.duration<=T-S.time or (not S.credits and (k.ok or k.touch or U.fast)) then advance() end
     elseif state=="still" then
         if k.ok or k.touch then advance() end
     elseif state=="line" then

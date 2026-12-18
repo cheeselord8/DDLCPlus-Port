@@ -13,6 +13,12 @@ function sideOpen(i,part)
 end
 function desktop(cursor)
     stopAudio(0,.15) stopAudio(1)
+    if S and not S.side then
+        local act=G.p.playthrough
+        if act>=1 and act<=3 then G.chars.sayori=nil end
+        if act==3 then G.chars.natsuki=nil G.chars.yuri=nil G.allowM=true end
+        if act==4 then G.chars.monika=nil end
+    end
     U.music=nil U.home=cursor or 1
     page("desktop",U.home) S=nil G.starting=false
     unlockedExtras() persist()
@@ -35,6 +41,119 @@ local function openReader(title,subtitle,body,from)
     U.reader={title=title,sub=subtitle,body=body,from=from,sel=U.sel}
     page("reader")
 end
+local function startConsole(mode)
+    stopAudio(0) U.music=nil
+    page(mode)
+    U.nextStep=1 U.console={} U.consoleTime=T
+    U.output=nil U.connected=false U.complete=false
+    if mode=="bios" then
+        audioPlay("bios",1,false)
+    elseif mode=="restore" then
+        audioPlay("boot",1,false)
+    elseif mode=="vm" then
+        audioPlay("boot",1,false)
+        local clue=OSData.vm[math.random(#OSData.vm)]
+        local length=math.random(600,1120)
+        local off=math.random(60,length-#clue-50)
+        U.output=glitch(off).." "..clue.." "..glitch(length-off-#clue)
+    end
+end
+function bootDesktop() startConsole("bios") end
+local function login()
+    stopAudio(1) U.console=nil page("login")
+end
+local function pushConsole(text)
+    U.console[#U.console+1]=text
+    if #U.console>22 then table.remove(U.console,1) end
+end
+local function consoleEvent(k)
+    local mode=U.page
+    local ok=k.ok or k.start or k.touch
+    if mode=="login" then
+        if ok then audioPlay("a2",2,false) desktop() end
+        return
+    elseif mode=="vm" then
+        if k.back or (U.complete and ok) then stopAudio(1) page("sides",8) U.part=1 end
+        return
+    elseif mode=="bios" and (ok or k.back) then login() return
+    elseif mode=="restore" and ok then U.consoleTime=T-100 end
+    local list=mode=="restore" and OSData.restore or OSData.boot
+    if mode=="bios" and T-U.since<2.1 then return end
+    if mode=="bios" and not U.connected then
+        U.connected=true U.consoleTime=T
+        audioPlay("boot",1,false)
+    end
+    while U.consoleTime<=T do
+        local v=list[U.nextStep]
+        if not v then
+            if mode=="restore" then
+                stopAudio(1) U.console=nil resetVm() G.allowS=false persist() startDDLC(true)
+            else login() end
+            return
+        end
+        local text=v[2]
+        U.nextStep=U.nextStep+1
+        if text=="[CONNECT]" then text="Connection Established"
+        elseif text=="[HIT_DEL]" then text="WAIT..."
+        elseif text=="[RESTORE_ENVIRONMENT]" then text="Environment database restored."
+        elseif text=="[RESTORE_ENTITIES]" then text="4 entities restored." end
+        if text~="" then pushConsole(text) end
+        U.consoleTime=U.consoleTime+v[1]
+        if mode=="bios" and U.nextStep>#list then U.consoleTime=U.consoleTime+1.75 end
+    end
+end
+local function drawConsole()
+    local t=T-U.since
+    local p=U.page
+    if p=="login" then
+        cover(Gallery[G.wall][3])
+        box(0,0,W,H,0x040d25,178)
+        img("os/user icon",411,112,138,138)
+        label("root",480,269,"head",33,WHITE,"center")
+        local a=math.floor(214+39*math.sin(3*t))
+        label("Press X to sign in",480,356,"ui",23,WHITE,"center",650,a)
+        label("Metaverse Enterprise Solutions",480,487,"small",16,0xccd6ee,"center")
+        return
+    end
+    box(0,0,W,H,0x020303)
+    local col=0xd6d9d4
+    local cursor=math.floor(t*2.7)%2==0 and "_" or " "
+    if p=="vm" then
+        label("Initializing...",22,20,"mono",18,col)
+        if t>.5 then label("Connection Established",22,41,"mono",18,col) end
+        if t>1.5 then label("Attempting to decode binary data...",22,62,"mono",18,col) end
+        if t>2 then
+            local length=math.min(math.floor((t-2)*120),#U.output)
+            local text=U.output:sub(1,length)
+            paragraph(text,22,93,"mono",17,col,911,20,19)
+            if t>3.5+#U.output/120 then U.complete=true label("Connection lost."..cursor,22,490,"mono",18,col) end
+        end
+        return
+    end
+    if p=="bios" and t<2.1 then
+        local tex=Tex["os/mes logo bios 2"]
+        if tex then local h=236*tex[4]/tex[3] img("os/mes logo bios 2",686,28,236,h) end
+        local row=0
+        for _,v in ipairs(OSData.bios) do
+            if v[2]=="[HIT_DEL]" then
+                label("Press HELP key to enter SETUP",22,491,"mono",18,col)
+            elseif v[2]~="" then label(v[2],22,20+row*21,"mono",18,col) row=row+1 end
+        end
+    else
+        local y=22
+        for _,s in ipairs(U.console) do
+            if s:find("SPINNER") then
+                local spin=math.floor(t*16)%4+1
+                local str=T>U.consoleTime-1.75 and "Connection Established" or ("|/-\\"):sub(spin,spin)
+                s=s:gsub("%[SPINNER%]",str)
+            end
+            label(s,22,y,"mono",18,col) y=y+22
+        end
+        label(cursor,22,y,"mono",18,col)
+    end
+    label("X   Skip",932,505,"ui",16,0xadb4c3,"right")
+end
+
 local function filesAt(path)
     local list,map={},{}
     for _,f in ipairs(Files) do
@@ -58,7 +177,7 @@ local function fileOpen(row,del)
     local name,f,c=row.name,row.data,row.character
     if row.dir and not del then U.path=U.path..name.."/" page("files") return end
     if del then
-        local allowed=(c=="monika" and G.allowM) or (c=="sayori" and G.allowS) or c=="yuri" or c=="natsuki"
+        local allowed=G.p.playthrough~=4 and ((c=="monika" and G.allowM) or (c=="sayori" and G.allowS) or c=="yuri" or c=="natsuki")
         if not allowed then prompt("Access denied. This file is protected.") return end
         prompt("Delete "..name.." from the virtual machine?",function()
             G.chars[c]=nil
@@ -73,7 +192,7 @@ local function fileOpen(row,del)
     if name=="reset.sh" then
         if not G.unlocks.game_complete and not G.flags.early then prompt("Elevated access permissions are required to perform this action.") return end
         prompt("Reset this virtual machine?\n\nDDLC story progress and save slots will be reset. Your Plus collection will be kept.",function()
-            resetVm() desktop() toast("Virtual machine reset")
+            startConsole("restore")
         end,"Reset","Cancel")
         return
     end
@@ -83,7 +202,7 @@ local function fileOpen(row,del)
     end
     if name=="poemwords.txt" then unlock("poemword_file_open") end
     if name=="project plan.txt" then unlock("project_plan_open") end
-    if name=="hxppy thxughts.png" then U.viewPath="bg/poem-glitch1" U.folderSel=U.sel page("fileimage")
+    if name=="hxppy thxughts.png" then U.viewPath="files/hidden" U.folderSel=U.sel page("fileimage")
     elseif f[5]~="" then openReader(name,"Files   /   "..U.path,f[5],"files")
     else prompt("Unable to open "..name..". Unknown file type.") end
 end
@@ -94,9 +213,9 @@ local function backFolder()
     page("files")
     for i,r in ipairs(filesAt(U.path)) do if r.name==prev then U.sel=i end end
 end
-local function songlist()
+local function songlist(playing)
     local a={}
-    if U.playlist then
+    if (playing and U.musicList) or (not playing and U.playlist) then
         for _,id in ipairs(G.playlist) do a[#a+1]=id end
     else
         for i,v in ipairs(Songs) do
@@ -105,31 +224,45 @@ local function songlist()
     end
     return a
 end
-local function playTrack(id,start)
+local function playTrack(id,start,keepQueue)
     if not id then return end
     local s=Songs[id]
+    if not keepQueue then U.musicList=U.playlist end
+    start=clamp(start or 0,0,math.max(0,s[9]-.75))
     local name=s[7][1]
     audioPlay({name,start or 0,0,0},0,false)
     U.music=id U.paused=nil U.musicStart=T U.pos=start or 0
-    log("JUKEBOX "..id.." "..name)
+    log("JUKEBOX "..id.." "..name.." "..fmtTime(U.pos))
 end
 local function playNext(delta)
-    local list=songlist()
-    if #list==0 then return end
+    local list=songlist(true)
+    if #list==0 then U.paused=true U.music=nil stopAudio(0) return end
     local idx=0
     for i,id in ipairs(list) do if id==U.music then idx=i end end
     local j=(idx-1+delta)%#list+1
-    if U.page=="music" then U.sel=j end
-    playTrack(list[j])
+    if U.page=="music" and U.playlist==U.musicList then U.sel=j end
+    playTrack(list[j],nil,true)
 end
 function musicTick()
+    if S and S.queued and T-(S.musicTime or 0)>.55 then
+        local _,active=audioState(0)
+        if not active then
+            local q=S.queued S.queued=nil
+            log("QUEUE "..q) sound(q,0)
+        end
+    end
     if U.music and not U.paused and T-U.musicStart>.6 then
         local t,active=audioState(0)
         U.pos=t
+        if active and not G.unlocks.mixtape then
+            G.jukeboxTime=(G.jukeboxTime or 0)+clamp(T-(U.lastMusicTick or T),0,.1)
+            if G.jukeboxTime>1200 then unlock("mixtape") end
+        end
+        U.lastMusicTick=T
         if not active then
             local s=Songs[U.music]
             if s[6]~="" then unlock(s[6]) persist() end
-            if G.loop then playTrack(U.music) else playNext(1) end
+            if G.loop then playTrack(U.music,nil,true) else playNext(1) end
         end
     end
 end
@@ -149,10 +282,10 @@ local function musicAction(k)
         G.playlist[#G.playlist+1]=id toast("Added to playlist") persist()
     elseif k.ok then
         if id==U.music then
-            if U.paused then playTrack(id,U.pos)
-            else U.paused=true U.pos=audioState(0) stopAudio(0) end
+            if U.paused then playTrack(id,U.pos,true)
+            else U.paused=true U.pos=audioState(0) stopAudio(0) log("PAUSE TRACK "..id.." "..fmtTime(U.pos)) end
         else playTrack(id) end
-    elseif U.music and (k.left or k.right) then playTrack(U.music,math.max(0,U.pos+(k.left and -10 or 10))) end
+    elseif U.music and (k.left or k.right) then playTrack(U.music,math.max(0,U.pos+(k.left and -10 or 10)),true) end
 end
 local function galleryMove(delta)
     for i=1,#Gallery do
@@ -162,17 +295,27 @@ local function galleryMove(delta)
     U.panx=0 U.pany=0 U.zoom=false
 end
 local function runVM()
-    local s=glitch(520).."  "..SpecialStrings[math.random(214,284)].."   "..glitch(330)
-    unlock("testvm_open") U.vm=s page("vm")
+    unlock("testvm_open") startConsole("vm")
 end
 function desktopInput(k)
     local p=U.page
     if p=="desktop" then
+        if k.touch and k.x>=310 and k.y<490 then U.drag={k.x,k.y,k.x,k.y} end
+        if U.drag then
+            if k.x>=0 and G.settings.touch then U.drag[3]=clamp(k.x,310,959) U.drag[4]=clamp(k.y,0,489)
+            else
+                if math.abs(U.drag[1]-U.drag[3])>5 and math.abs(U.drag[2]-U.drag[4])>5 then
+                    G.boxes=(G.boxes or 0)+1 G.dirty=true log("DESKTOP BOX "..G.boxes)
+                    if G.boxes>=50 then unlock("draw_boxes") end
+                end
+                U.drag=nil
+            end
+        end
         move(k,#apps,1,true)
         if k.start then U.sel=1 k.ok=true end
         if k.ok then
             local i=U.sel U.home=i
-            if i==1 then U.music=nil stopAudio(0) startDDLC()
+            if i==1 then U.music=nil stopAudio(0) startDDLC(true)
             elseif i==2 then page("sides") U.part=1
             elseif i==3 then U.path="" page("files")
             elseif i==4 then page("gallery")
@@ -227,7 +370,7 @@ function desktopInput(k)
         end
     elseif p=="art" then
         if k.back then page("gallery",U.sel)
-        elseif k.sq then G.wall=U.sel persist() toast("Desktop wallpaper updated")
+        elseif k.sq then G.wall=U.sel unlock("change_wallpaper") persist() toast("Desktop wallpaper updated")
         elseif k.tri then prompt(Gallery[U.sel][6]~="" and Gallery[U.sel][6] or Gallery[U.sel][1])
         elseif k.ok or k.touch then U.zoom=not U.zoom U.panx=0 U.pany=0
         elseif k.l or k.r then galleryMove(k.l and -1 or 1)
@@ -235,9 +378,9 @@ function desktopInput(k)
             U.panx=clamp(U.panx+(k.left and 90 or k.right and -90 or 0),-480,480)
             U.pany=clamp(U.pany+(k.up and 55 or k.down and -55 or 0),-270,270)
         elseif k.left or k.right then galleryMove(k.left and -1 or 1) end
-    elseif p=="vm" and (k.back or k.ok) then page("sides",8) end
+    elseif p=="vm" or p=="restore" or p=="bios" or p=="login" then consoleEvent(k) end
 end
-local function fmtTime(seconds)
+function fmtTime(seconds)
     return string.format("%d:%02d",math.floor(seconds/60),math.floor(seconds)%60)
 end
 local function drawMusic()
@@ -285,6 +428,11 @@ function drawDesktop()
             if i==6 and unread>0 then label(tostring(unread),267,y+12,"head",21,PINK) end
             hit(i,0,y,310,48)
         end
+        if U.drag then
+            local x1,y1,x2,y2=table.unpack(U.drag)
+            local x,y,w,h=math.min(x1,x2),math.min(y1,y2),math.abs(x2-x1),math.abs(y2-y1)
+            if w>3 and h>3 then box(x,y,w,h,0x6698dd,74) border(x,y,w,h,0xaecaf6,1) end
+        end
         box(0,490,W,54,0x101b33,240)
         img("os/mes logo button color",19,499,47,37)
         label(U.music and Songs[U.music][1] or "Metaverse Enterprise Solutions",87,507,"ui",19,WHITE,nil,493)
@@ -326,9 +474,12 @@ function drawDesktop()
         local r=U.reader
         osWindow(r.title,r.sub,"Up / Down  Scroll      L / R  Page")
         box(25,82,909,403,WHITE)
-        local n=paragraph(r.body,47,96,"ui",20,NAVY,850,26,14,U.offset)
+        if not r.lines then r.lines=wrap(r.body,"ui",20,850) end
+        local n=paragraph(r.lines,47,96,"ui",20,NAVY,850,26,14,U.offset)
         r.max=math.max(0,n-14) bar(915,96,6,373,U.offset,n,14)
-    elseif p=="fileimage" then cover(U.viewPath)
+    elseif p=="fileimage" then
+        osWindow("hxppy thxughts.png","Files","X  Close")
+        img(U.viewPath,252,89,456,386)
     elseif p=="music" then drawMusic()
     elseif p=="gallery" then
         local e=Gallery[U.sel]
@@ -340,7 +491,10 @@ function drawDesktop()
                 local x,y=32+181*((j-1)%5),87+111*math.floor((j-1)/5)
                 box(x,y,167,94,0xced5e5)
                 if available(a[4]) then img("th/"..i,x+1,y+1,165,92)
-                else img("os/locked",x+66,y+29,34,36) end
+                else
+                    border(x+74,y+29,18,23,0x8798ba,4)
+                    box(x+69,y+41,28,21,0x8798ba) box(x+81,y+48,4,8,0xced5e5)
+                end
                 if i==U.sel then border(x-5,y-5,177,104,ROSE,4) end
                 hit(i,x,y,167,94)
             end
@@ -351,8 +505,5 @@ function drawDesktop()
     elseif p=="art" then
         local a=Gallery[U.sel]
         if U.zoom then img(a[3],-480+U.panx,-268+U.pany,1920,1080) else cover(a[3]) end
-    elseif p=="vm" then
-        box(0,0,W,H,0x020303) paragraph(U.vm,21,24,"mono",18,0xd1d4da,915,21,21)
-        if T-U.since>2 then label("Connection lost",22,494,"mono",20,WHITE) end
-    end
+    elseif p=="vm" or p=="restore" or p=="bios" or p=="login" then drawConsole() end
 end

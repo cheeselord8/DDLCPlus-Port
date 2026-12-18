@@ -40,7 +40,9 @@ def shorten(b,t,x):
     if t==6:return [6,x['stop']['Channel'],x['stop']['fadeout']]
     if t==7:return [7,x['queue']['Asset']]
     if t==9:return [9,expr(x['m_OneLinePython']['compiledExpression'])]
-    if t==10:return [10,x['m_InlinePython']['functionName']]
+    if t==10:
+        p=x['m_InlinePython']
+        return [10,p['functionName'],p['PythonData'].split('"""')[1] if b=='yuri_kill_2' else '']
     if t==11:
         e=x['entryPoint']
         entry[e['label']]=[b,e['startIndex']+2,params(e['callParameters'])]
@@ -128,6 +130,24 @@ def desktop():
             files[name]=clean((w/'inventory/resources.assets'/(idx+'.bin')).read_text(encoding='utf-8-sig'))
     entries=[[x['Path'],x['Visible'],x['AccessHour'],x['AccessMinute'],files.get(Path(x['Path']).stem,'')] for x in M['FileBrowserEntries'][0]['Entries']]
     return gallery,songs,mail,entries
+def system_data():
+    from inventory import load,base
+    folder=w/'inventory/sharedassets1.assets'
+    hidden=next(o.read() for o in load(base/'resources.assets').objects if o.type.name=='Texture2D' and o.path_id==29)
+    assert hidden.m_Name=='hxppy thxughts'
+    hidden.image.save(build/'hidden.png')
+    def read_event(i):
+        actions=[]
+        for row in (folder/(str(i)+'.bin')).read_text(encoding="utf-8-sig").splitlines():
+            if row:
+                t,line=row.split(']',1)
+                actions.append([float(t[1:]),line])
+        return actions
+    s=(w/'ddlc/RenpyLauncher/VMApp.cs').read_text(encoding='utf8')
+    data=s.split('quotesArray = new string[56]')[1].split('};')[0]
+    items=re.findall(r'"((?:[^"\\]|\\.)*)"',data)
+    assert len(items)==56
+    return dict(bios=read_event(199),boot=read_event(198),restore=read_event(200),vm=[clean(x) for x in items])
 def defaults():
     d=M['Defaults'][0]
     return {a['name']:([18,d['stringList'][a['index']]] if a['type']==0 else [1,d['floatList'][a['index']]] if a['type']==1 else expr(d['expressionList'][a['index']])) for a in d['declarations']}
@@ -138,9 +158,11 @@ if __name__=='__main__':
     words=[[p['word'],p['sayouriFavour'],p['natsukiFavour'],p['yuriFavour']] for p in M['PoetryWords'][0]['poetryWords']]
     aud={x['name']:tracks(x) for x in M['AudioDefines'][0]['audioValues']}
     im=images()
-    misc=dict(Entries=entry,Images=im,Audio=aud,Poems=poems(),Words=words,Gallery=gallery,Songs=songs,Mail=mail,Files=files,Defaults=defaults(),Counted=[u['Name'] for u in M['UnlockInfo'] if not u['IgnoreInCompletion']],SpecialStrings=[clean(v) for v in L['persistent'].values()],Topics=[int(k[5:]) for k in B if re.fullmatch('ch30_[0-9]+',k)])
+    from credits import staff
+    misc=dict(OSData=system_data(),CreditRoll=staff(),Entries=entry,Images=im,Audio=aud,Poems=poems(),Words=words,Gallery=gallery,Songs=songs,Mail=mail,Files=files,Defaults=defaults(),Counted=[u['Name'] for u in M['UnlockInfo'] if not u['IgnoreInCompletion']],SpecialStrings=[clean(v) for v in L['persistent'].values()],Topics=[int(k[5:]) for k in B if re.fullmatch('ch30_[0-9]+',k)])
     with open(build/'script.lua','w',encoding='utf8') as f:
         for name,value in misc.items():print(name+'='+lua(value),file=f)
+        print('if Tex then Tex["files/hidden"]={-1,'+str((build/'hidden.png').stat().st_size)+',456,386,0,0,456,386} end',file=f)
         print('Script={}',file=f)
         for k,v in blocks.items():print('Script['+lua(k)+']='+lua(v),file=f)
     print(len(blocks),'blocks',sum(len(t) for t in blocks.values()),'commands',len(im),'image definitions')
