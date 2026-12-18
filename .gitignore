@@ -1,0 +1,9 @@
+Doki-Doki Literature Club Plus!/
+work/
+outputs/
+third_party/
+Codex-PS-Vita-Ports.md
+__pycache__/
+*.vpk
+*.bin
+*.log

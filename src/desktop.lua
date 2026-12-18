@@ -1,0 +1,358 @@
+local apps={"DDLC","Side Stories","Files","Pictures","Music","Mail","Settings","Power off"}
+local icons={"ddlc","side stories","files","photos","music","mail","settings","app"}
+Sides={
+    {"Trust","sm1","sm3","sm"}, {"Understanding","sy1","sy3","sy"},
+    {"Respect","nm1","nm3","nm"}, {"Balance","sn1","sn3","sn"},
+    {"Reflection","ym1","ym3","ym"}, {"Self-Love","ny1","ny4","ny"},
+    {"Equals","epilogue","","epilogue"}, {"Test VM","testvm","","testvm"}
+}
+function sideOpen(i,part)
+    local s=Sides[i]
+    if part==2 then return s[3]~="" and available(s[4].."_part2") end
+    return available(i==8 and "email_9" or i==7 and "epilogue" or "sidestory"..i)
+end
+function desktop(cursor)
+    stopAudio(0,.15) stopAudio(1)
+    U.music=nil U.home=cursor or 1
+    page("desktop",U.home) S=nil G.starting=false
+    unlockedExtras() persist()
+end
+local function toHome()
+    page("desktop",U.home)
+    persist()
+end
+local function mailList()
+    local items={} local unread=0
+    for i,m in ipairs(Mail) do
+        if available(m[4]) then
+            table.insert(items,1,i)
+            if not G.mail[i] then unread=unread+1 end
+        end
+    end
+    return items,unread
+end
+local function openReader(title,subtitle,body,from)
+    U.reader={title=title,sub=subtitle,body=body,from=from,sel=U.sel}
+    page("reader")
+end
+local function filesAt(path)
+    local list,map={},{}
+    for _,f in ipairs(Files) do
+        local name,active=f[1],f[2]==1 or G.flags[f[1]]
+        local chr=name:match("^characters/(.-)%.chr$")
+        if chr then active=G.chars[chr] end
+        if name:sub(1,#path)==path then
+            local base=name:sub(#path+1)
+            local dir=base:match("^([^/]+)/")
+            if dir and not map[dir] then list[#list+1]={name=dir,dir=true} map[dir]=true
+            elseif not dir and active and base~="empty" then list[#list+1]={name=base,data=f,character=chr} end
+        end
+    end
+    table.sort(list,function(a,b)
+        if a.dir~=b.dir then return a.dir and true or false end
+        return a.name:lower()<b.name:lower()
+    end)
+    return list
+end
+local function fileOpen(row,del)
+    local name,f,c=row.name,row.data,row.character
+    if row.dir and not del then U.path=U.path..name.."/" page("files") return end
+    if del then
+        local allowed=(c=="monika" and G.allowM) or (c=="sayori" and G.allowS) or c=="yuri" or c=="natsuki"
+        if not allowed then prompt("Access denied. This file is protected.") return end
+        prompt("Delete "..name.." from the virtual machine?",function()
+            G.chars[c]=nil
+            if c=="monika" then
+                if G.unlocks.bgm_istillloveyou then unlock("second_delete") end
+                if G.p.playthrough==3 then G.p.monika_kill=1 G.p.autoload="ch30_end" end
+            end
+            persist() U.sel=1 U.offset=0 log("VIRTUAL DELETE "..name)
+        end,"Delete","Cancel")
+        return
+    end
+    if name=="reset.sh" then
+        if not G.unlocks.game_complete and not G.flags.early then prompt("Elevated access permissions are required to perform this action.") return end
+        prompt("Reset this virtual machine?\n\nDDLC story progress and save slots will be reset. Your Plus collection will be kept.",function()
+            resetVm() desktop() toast("Virtual machine reset")
+        end,"Reset","Cancel")
+        return
+    end
+    if f[3]~=0 or f[4]~=0 then
+        local _,h,m=walltime()
+        if h%12~=f[3] or m~=f[4] then prompt("Unknown error. Please try again later.") return end
+    end
+    if name=="poemwords.txt" then unlock("poemword_file_open") end
+    if name=="project plan.txt" then unlock("project_plan_open") end
+    if name=="hxppy thxughts.png" then U.viewPath="bg/poem-glitch1" U.folderSel=U.sel page("fileimage")
+    elseif f[5]~="" then openReader(name,"Files   /   "..U.path,f[5],"files")
+    else prompt("Unable to open "..name..". Unknown file type.") end
+end
+local function backFolder()
+    if U.path=="" then toHome() return end
+    local prev=U.path:match("([^/]+)/$")
+    U.path=U.path:gsub("[^/]+/$","")
+    page("files")
+    for i,r in ipairs(filesAt(U.path)) do if r.name==prev then U.sel=i end end
+end
+local function songlist()
+    local a={}
+    if U.playlist then
+        for _,id in ipairs(G.playlist) do a[#a+1]=id end
+    else
+        for i,v in ipairs(Songs) do
+            if (available(v[3]) and (v[4]=="" or not available(v[4]))) or (v[5]~="" and available(v[5])) then a[#a+1]=i end
+        end
+    end
+    return a
+end
+local function playTrack(id,start)
+    if not id then return end
+    local s=Songs[id]
+    local name=s[7][1]
+    audioPlay({name,start or 0,0,0},0,false)
+    U.music=id U.paused=nil U.musicStart=T U.pos=start or 0
+    log("JUKEBOX "..id.." "..name)
+end
+local function playNext(delta)
+    local list=songlist()
+    if #list==0 then return end
+    local idx=0
+    for i,id in ipairs(list) do if id==U.music then idx=i end end
+    local j=(idx-1+delta)%#list+1
+    if U.page=="music" then U.sel=j end
+    playTrack(list[j])
+end
+function musicTick()
+    if U.music and not U.paused and T-U.musicStart>.6 then
+        local t,active=audioState(0)
+        U.pos=t
+        if not active then
+            local s=Songs[U.music]
+            if s[6]~="" then unlock(s[6]) persist() end
+            if G.loop then playTrack(U.music) else playNext(1) end
+        end
+    end
+end
+local function musicAction(k)
+    if k.back then toHome() return end
+    if k.tri or k.tap=="tab" then U.playlist=not U.playlist U.sel=1 U.offset=0 return end
+    if k.start or k.tap=="loop" then G.loop=not G.loop toast(G.loop and "Repeat track" or "Play in order") return end
+    if k.l or k.r then playNext(k.r and 1 or -1) return end
+    local list=songlist()
+    if #list==0 then return end
+    move(k,#list)
+    local id=list[U.sel]
+    if k.sq then
+        for i,x in ipairs(G.playlist) do if x==id then
+            table.remove(G.playlist,i) U.sel=math.max(1,U.sel-1) toast("Removed from playlist") persist() return
+        end end
+        G.playlist[#G.playlist+1]=id toast("Added to playlist") persist()
+    elseif k.ok then
+        if id==U.music then
+            if U.paused then playTrack(id,U.pos)
+            else U.paused=true U.pos=audioState(0) stopAudio(0) end
+        else playTrack(id) end
+    elseif U.music and (k.left or k.right) then playTrack(U.music,math.max(0,U.pos+(k.left and -10 or 10))) end
+end
+local function galleryMove(delta)
+    for i=1,#Gallery do
+        U.sel=(U.sel-1+delta)%#Gallery+1
+        if available(Gallery[U.sel][4]) then break end
+    end
+    U.panx=0 U.pany=0 U.zoom=false
+end
+local function runVM()
+    local s=glitch(520).."  "..SpecialStrings[math.random(214,284)].."   "..glitch(330)
+    unlock("testvm_open") U.vm=s page("vm")
+end
+function desktopInput(k)
+    local p=U.page
+    if p=="desktop" then
+        move(k,#apps,1,true)
+        if k.start then U.sel=1 k.ok=true end
+        if k.ok then
+            local i=U.sel U.home=i
+            if i==1 then U.music=nil stopAudio(0) startDDLC()
+            elseif i==2 then page("sides") U.part=1
+            elseif i==3 then U.path="" page("files")
+            elseif i==4 then page("gallery")
+            elseif i==5 then page("music") U.playlist=false
+            elseif i==6 then page("mail")
+            elseif i==7 then settingsFrom("desktop")
+            elseif i==8 then askExit() end
+        end
+    elseif p=="sides" then
+        if k.back then toHome() return end
+        local limit=sideOpen(8,1) and 8 or 7
+        move(k,limit)
+        if k.left or k.right or k.sq then U.part=U.part==1 and 2 or 1 end
+        if k.tap=="part1" then U.part=1 k.ok=true elseif k.tap=="part2" then U.part=2 k.ok=true end
+        if U.sel>6 then U.part=1 end
+        if k.ok then
+            if not sideOpen(U.sel,U.part) then
+                prompt(U.part==2 and "Complete Part 1 of this story first." or U.sel==7 and "Complete the six Side Stories to unlock Equals." or "Write poems for different club members in DDLC to unlock Side Stories.") return
+            end
+            if U.sel==8 then runVM() return end
+            U.music=nil
+            beginStory(Sides[U.sel][1+U.part],true)
+        end
+    elseif p=="files" then
+        local list=filesAt(U.path)
+        if k.back then backFolder()
+        elseif #list>0 then move(k,#list)
+            if k.ok or k.sq then fileOpen(list[U.sel],k.sq) end
+        end
+    elseif p=="reader" then
+        if k.back then page(U.reader.from,U.reader.sel)
+        else U.offset=clamp(U.offset+(k.down and 1 or k.up and -1 or k.r and 13 or k.l and -13 or 0),0,U.reader.max or 0) end
+    elseif p=="fileimage" then if k.back or k.ok then page("files",U.folderSel) end
+    elseif p=="mail" then
+        if k.back then toHome() return end
+        local list=mailList()
+        if #list>0 then move(k,#list)
+            if k.ok then
+                local id=list[U.sel] local m=Mail[id]
+                G.mail[id]=true if m[4]=="email_3" then unlock("email3_read") end
+                persist() openReader(m[1],m[2],m[3],"mail")
+            end
+        end
+    elseif p=="music" then musicAction(k)
+    elseif p=="gallery" then
+        if k.back then toHome() return end
+        move(k,#Gallery,5)
+        if k.l or k.r then U.sel=clamp(U.sel+(k.l and -15 or 15),1,#Gallery) end
+        if k.ok then
+            if available(Gallery[U.sel][4]) then page("art",U.sel) U.zoom=false U.panx=0 U.pany=0
+            else prompt(Gallery[U.sel][5]~="" and Gallery[U.sel][5] or "This picture has not been unlocked.") end
+        end
+    elseif p=="art" then
+        if k.back then page("gallery",U.sel)
+        elseif k.sq then G.wall=U.sel persist() toast("Desktop wallpaper updated")
+        elseif k.tri then prompt(Gallery[U.sel][6]~="" and Gallery[U.sel][6] or Gallery[U.sel][1])
+        elseif k.ok or k.touch then U.zoom=not U.zoom U.panx=0 U.pany=0
+        elseif k.l or k.r then galleryMove(k.l and -1 or 1)
+        elseif U.zoom then
+            U.panx=clamp(U.panx+(k.left and 90 or k.right and -90 or 0),-480,480)
+            U.pany=clamp(U.pany+(k.up and 55 or k.down and -55 or 0),-270,270)
+        elseif k.left or k.right then galleryMove(k.left and -1 or 1) end
+    elseif p=="vm" and (k.back or k.ok) then page("sides",8) end
+end
+local function fmtTime(seconds)
+    return string.format("%d:%02d",math.floor(seconds/60),math.floor(seconds)%60)
+end
+local function drawMusic()
+    local list=songlist()
+    local id=U.music or list[U.sel]
+    osWindow("Music",G.loop and "Repeat track" or "Play in order","X  Play / Pause     Square  Playlist +/-     L / R  Track     Start  Repeat     Left / Right  Seek")
+    osRow("tab",U.playlist and "Playlist" or "All songs","Triangle   Switch",27,82,553,44,true)
+    local offset=scrollStart(#list,8)
+    for i=1,8 do
+        local n=i+offset local item=list[n]
+        if item then
+            local title=Songs[item]
+            local mark=""
+            for _,x in ipairs(G.playlist) do if x==item then mark="+  " end end
+            if U.music==item then mark=U.paused and "II  " or ">  " end
+            osRow(n,mark..title[1],fmtTime(title[9]),27,132+(i-1)*44,553,43,n==U.sel)
+        end
+    end
+    if #list==0 then label("Use Square in All songs to add music.",47,160,"ui",19,BLUE) end
+    bar(586,132,5,349,offset,#list,8)
+    if id then
+        local s=Songs[id]
+        img("jukebox_images/"..s[8],654,102,220,220)
+        label(s[1],765,343,"head",23,NAVY,"center",335)
+        label(s[2],765,379,"ui",19,BLUE,"center",330)
+        local pos=U.music and U.pos or 0
+        box(621,427,286,6,0xc0cce2) box(621,427,286*clamp(pos/math.max(1,s[9]),0,1),6,ROSE)
+        label(fmtTime(pos),621,443,"small",16,NAVY) label(fmtTime(s[9]),908,443,"small",16,NAVY,"right")
+        label(U.paused and "Paused" or U.music and "Now playing" or "Ready",765,443,"ui",17,ROSE,"center")
+    end
+end
+function drawDesktop()
+    local p=U.page
+    if p=="desktop" then
+        cover(Gallery[G.wall][3])
+        box(0,0,310,490,NAVY,230)
+        img("os/user icon",28,24,44,44) label("root",88,23,"head",24)
+        label("Data collected   "..completion().."%",88,51,"small",16,0xccd6ee)
+        local _,unread=mailList()
+        for i,name in ipairs(apps) do
+            local y=91+48*(i-1)
+            if i==U.sel then box(0,y,310,48,0x5577a6,230) box(0,y,5,48,PINK) end
+            img("os/"..icons[i].." icon",33,y+7,34,34)
+            label(name,86,y+12,"ui",22)
+            if i==6 and unread>0 then label(tostring(unread),267,y+12,"head",21,PINK) end
+            hit(i,0,y,310,48)
+        end
+        box(0,490,W,54,0x101b33,240)
+        img("os/mes logo button color",19,499,47,37)
+        label(U.music and Songs[U.music][1] or "Metaverse Enterprise Solutions",87,507,"ui",19,WHITE,nil,493)
+        local stamp=walltime()
+        label(stamp:sub(-5),932,506,"ui",20,WHITE,"right")
+        label("X  Open     Start  DDLC",839,508,"ui",17,0xc3cae0,"right")
+    elseif p=="sides" then
+        osWindow("Side Stories","DDLC Plus!","Up / Down  Story        Left / Right  Part        X  Play")
+        local limit=sideOpen(8,1) and 8 or 7
+        for i=1,limit do
+            local s=Sides[i]
+            osRow(i,s[1],sideOpen(i,1) and "" or "Locked",29,89+(i-1)*49,346,48,U.sel==i)
+        end
+        local entry=Sides[U.sel]
+        local key=entry[1]:lower():gsub("-"," "):gsub("test vm","testvm")
+        local visible=sideOpen(U.sel,1)
+        img("os/"..key..(visible and "" or "_g"),421,87,466,270)
+        if not visible then box(421,87,466,270,NAVY,110) label("Locked",654,209,"head",28,WHITE,"center") end
+        label(entry[1],654,373,"head",26,NAVY,"center")
+        for j=1,U.sel>6 and 1 or 2 do
+            local x=U.sel>6 and 552 or 428+235*(j-1)
+            osRow("part"..j,U.sel>6 and "Open" or "Part "..j,sideOpen(U.sel,j) and "Play" or "Locked",x,416,215,52,U.part==j)
+        end
+    elseif p=="files" then
+        local rows=filesAt(U.path)
+        osWindow("Files","/ "..U.path,"X  Open      Square  Delete character file")
+        local o=scrollStart(#rows,9)
+        for i=1,9 do local r=rows[i+o]
+            if r then osRow(i+o,(r.dir and "[ + ]    " or "           ")..r.name,r.dir and "Folder" or r.character and "Character" or r.name:match("%.txt$") and "Text" or "File",35,81+45*(i-1),884,44,i+o==U.sel) end
+        end
+        bar(927,81,5,405,o,#rows,9)
+        if #rows==0 then label("This folder is empty.",480,248,"ui",22,BLUE,"center") end
+    elseif p=="mail" then
+        local list,unread=mailList()
+        osWindow("Mail",unread.." unread","X  Read message")
+        if #list==0 then label("Your inbox is empty.",480,249,"head",26,BLUE,"center") end
+        for i,id in ipairs(list) do local m=Mail[id] osRow(i,(not G.mail[id] and "•   " or "")..m[1],m[2],30,81+(i-1)*45,900,44,i==U.sel) end
+    elseif p=="reader" then
+        local r=U.reader
+        osWindow(r.title,r.sub,"Up / Down  Scroll      L / R  Page")
+        box(25,82,909,403,WHITE)
+        local n=paragraph(r.body,47,96,"ui",20,NAVY,850,26,14,U.offset)
+        r.max=math.max(0,n-14) bar(915,96,6,373,U.offset,n,14)
+    elseif p=="fileimage" then cover(U.viewPath)
+    elseif p=="music" then drawMusic()
+    elseif p=="gallery" then
+        local e=Gallery[U.sel]
+        osWindow("Pictures   /   "..e[2],U.sel.." of "..#Gallery,"X  View     L / R  Page     In viewer     Square  Wallpaper     Triangle  Info     X  Zoom")
+        local row=math.floor((U.sel-1)/5)
+        U.offset=clamp(U.offset,math.max(0,row-2),row)
+        for j=1,15 do local i=j+5*U.offset local a=Gallery[i]
+            if a then
+                local x,y=32+181*((j-1)%5),87+111*math.floor((j-1)/5)
+                box(x,y,167,94,0xced5e5)
+                if available(a[4]) then img("th/"..i,x+1,y+1,165,92)
+                else img("os/locked",x+66,y+29,34,36) end
+                if i==U.sel then border(x-5,y-5,177,104,ROSE,4) end
+                hit(i,x,y,167,94)
+            end
+        end
+        label(available(e[4]) and e[1] or "Locked",31,430,"head",23,NAVY)
+        label(available(e[4]) and e[6] or e[5],32,463,"small",17,BLUE,nil,880)
+        bar(937,81,5,331,U.offset,math.ceil(#Gallery/5),3)
+    elseif p=="art" then
+        local a=Gallery[U.sel]
+        if U.zoom then img(a[3],-480+U.panx,-268+U.pany,1920,1080) else cover(a[3]) end
+    elseif p=="vm" then
+        box(0,0,W,H,0x020303) paragraph(U.vm,21,24,"mono",18,0xd1d4da,915,21,21)
+        if T-U.since>2 then label("Connection lost",22,494,"mono",20,WHITE) end
+    end
+end

@@ -1,0 +1,277 @@
+local titleActions={"New Game","Load Game","Settings","Help","Exit DDLC"}
+local pauseActions={"Return","History","Save Game","Load Game","Settings","Help","Main Menu","Exit DDLC"}
+local alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -"
+local settings={
+    {"Text speed","speed",15,105,5},
+    {"Auto-forward delay","auto",1,10,1},
+    {"Music volume","music",0,100,5},
+    {"Sound effects","sound",0,100,5},
+    {"Skip unread dialogue","skip"},
+    {"Content warnings","warn"},
+    {"Reduce graphic effects","censor"},
+    {"High-contrast text","contrast"},
+    {"Touchscreen","touch"}
+}
+local function backMenu()
+    if U.origin=="pause" then page("pause",U.originSel)
+    elseif U.origin=="desktop" then page("desktop",7)
+    else page("title",U.originSel or 1) end
+end
+function settingsFrom(origin)
+    U.origin=origin U.originSel=U.sel page("settings")
+end
+local function newGame()
+    if G.p.playthrough==0 then U.text="" page("name")
+    else beginStory("start",false) end
+end
+local function finishName()
+    if not U.text:match("%S") then toast("Enter a name first.") return end
+    G.p.playername=U.text:gsub("^%s+",""):gsub("%s+$","")
+    persist() beginStory("start",false)
+end
+local function nameInput(k)
+    if k.back or k.sq then
+        if #U.text>0 then U.text=U.text:sub(1,-2) else page("title") end
+        return
+    end
+    if k.start or k.tap=="done" then finishName() return end
+    if k.tap=="erase" then U.text=U.text:sub(1,-2) return end
+    if k.l or k.r then U.sel=k.l and 1 or 27 end
+    move(k,#alphabet,13,true)
+    if k.ok then
+        if #U.text<12 then U.text=U.text..alphabet:sub(U.sel,U.sel)
+        else toast("Maximum 12 characters.") end
+    end
+end
+function askExit()
+    prompt("Close DDLC Plus! and return to LiveArea?",function() persist() U.exit=true end,"Close","Cancel")
+end
+function openSlots(save,origin)
+    U.origin=origin U.originSel=U.sel
+    U.saving=save
+    page("slots",1) U.bank=0
+end
+function pauseGame()
+    U.hidden=false page("pause")
+    persist()
+end
+function backStory()
+    page("story") S.time=T U.resume=true
+end
+local function settingInput(k)
+    if k.back then persist() backMenu() return end
+    move(k,#settings)
+    local s=settings[U.sel]
+    if k.ok or k.left or k.right then
+        local key=s[2]
+        if s[3] then
+            G.settings[key]=clamp(G.settings[key]+(k.left and -1 or 1)*s[5],s[3],s[4])
+            if k.touch and k.x>=460 then G.settings[key]=clamp(s[3]+round((k.x-471)/281*(s[4]-s[3])/s[5])*s[5],s[3],s[4]) end
+        else G.settings[key]=not G.settings[key] end
+        volume() initPersistent()
+        if key=="sound" then uiSound() end
+    end
+end
+function openHistory()
+    U.origin=U.page U.originSel=U.sel
+    page("history")
+    local h={}
+    for i=#S.history,1,-1 do
+        local line=S.history[i]
+        if line[2]~="" then
+            if line[1]~="" then h[#h+1]={line[1],true} end
+            for _,r in ipairs(wrap(line[2],"dark",18,803)) do h[#h+1]={r,false} end
+            h[#h+1]={"",false}
+        end
+    end
+    U.history=h
+end
+local function slotInput(k)
+    if k.back then backMenu() return end
+    if k.l or k.r or k.tap=="prev" or k.tap=="next" then U.bank=(U.bank+((k.l or k.tap=="prev") and -1 or 1))%6 U.sel=1 return end
+    if k.tri or k.tap=="quick" then
+        if U.saving then if saveSlot(0) then backStory() end else loadSlot(0) end
+        return
+    end
+    move(k,6,3)
+    local idx=U.sel+U.bank*6
+    if k.sq and activeSlot(idx) then
+        prompt("Delete save "..idx.."?",function() G.slots[idx]=nil persist() end,"Delete","Cancel")
+    elseif k.ok then
+        if U.saving then
+            local function save() if saveSlot(idx) then backStory() end end
+            if activeSlot(idx) then prompt("Overwrite save "..idx.."?",save,"Save","Cancel") else save() end
+        else loadSlot(idx) end
+    end
+end
+function menuInput(k)
+    local p=U.page
+    if p=="welcome" then
+        if k.left or k.right then U.sel=3-U.sel end
+        if type(k.tap)=="number" then U.sel=k.tap k.ok=true end
+        if k.ok then
+            if U.sel==1 then G.accepted=true G.starting=true persist() startDDLC() else askExit() end
+        end
+    elseif p=="title" then
+        if k.back then page("desktop",1) stopAudio(0) G.starting=false persist() return end
+        move(k,#titleActions,1,true)
+        if k.ok then
+            if U.sel==1 then newGame()
+            elseif U.sel==2 then openSlots(false,"title")
+            elseif U.sel==3 then settingsFrom("title")
+            elseif U.sel==4 then U.origin="title" U.originSel=4 page("help")
+            else desktop() end
+        end
+    elseif p=="early" then
+        if k.back or k.ok or k.touch then desktop(3) end
+    elseif p=="name" then nameInput(k)
+    elseif p=="settings" then settingInput(k)
+    elseif p=="help" then if k.ok or k.back then backMenu() end
+    elseif p=="pause" then
+        if k.back or k.start then backStory() return end
+        move(k,#pauseActions,1,true)
+        if k.ok then
+            if U.sel==1 then backStory()
+            elseif U.sel==2 then openHistory()
+            elseif U.sel==3 or U.sel==4 then
+                if not S.side and (G.p.playthrough==3 or S.v.quick_menu==0) then toast("Unavailable in this scene.")
+                else openSlots(U.sel==3,"pause") end
+            elseif U.sel==5 then settingsFrom("pause")
+            elseif U.sel==6 then U.origin="pause" U.originSel=6 page("help")
+            elseif U.sel==7 then
+                prompt("Return to the main menu? Unsaved dialogue will be lost.",function()
+                    persist()
+                    if S.side then desktop(2) else startDDLC() end
+                end,"Return","Cancel")
+            else
+                prompt("Exit to the desktop? Save first to keep your place.",function() desktop(S.side and 2 or 1) end,"Exit","Cancel")
+            end
+        end
+    elseif p=="history" then
+        if k.back or k.ok or k.l then
+            if U.origin=="story" then backStory() else page("pause",2) end
+            return
+        end
+        U.offset=clamp(U.offset+(k.down and 1 or k.up and -1 or k.right and 13 or k.left and -13 or 0),0,math.max(0,#U.history-15))
+    elseif p=="slots" then slotInput(k)
+    else desktopInput(k) end
+end
+local function titleArt()
+    local t=T-U.start
+    local suffix=U.ghost and "_ghost" or ""
+    local act=G.p.playthrough
+    if U.ghost then box(0,0,W,H,0x151515) else movingDots() end
+    local drift=math.sin(t*2)*2
+    img("gui/menu_art_y"..suffix,448,21+drift,240,540)
+    img("gui/menu_art_n"..suffix,317,47-drift,200,540)
+    if act==0 or U.ghost or act==4 then img("gui/menu_art_s"..suffix,220,88+drift,206,540)
+    else img("gui/menu_art_s_break",203,89+drift,300,540) end
+    if act~=4 then img("gui/menu_art_m"..suffix,551,16-drift,448,803) end
+    img("gui/main_menu",0,0,960,544)
+    img("gui/logo",18,3+drift,220,220)
+    for i,v in ipairs(titleActions) do
+        local y=248+46*(i-1)
+        if i==1 and act==1 then v="x+x+?/.&!x" end
+        if i==U.sel then
+            box(13,y-5,204,41,0xffb3d5,186) box(13,y-5,5,41,ROSE)
+            label(">",25,y+1,"menu",26,ROSE)
+        end
+        label(v,47,y,i==U.sel and "hot" or "round",27,WHITE,nil,165)
+        hit(i,0,y-6,226,45)
+    end
+    label("DDLC Plus!   "..Version,26,509,"ui",16,0x925574,nil,166)
+end
+local function drawName()
+    panel("Please enter your name","X  Add letter     Square  Erase     L / R  Case     Start  Confirm")
+    box(147,105,459,57,WHITE) border(147,105,459,57,PINK,3)
+    label(U.text..(math.floor(T*2)%2==0 and "_" or ""),165,119,"dark",28,INK)
+    button("erase","Erase",615,105,117,57,false)
+    button("done","OK",742,105,105,57,true)
+    for i=1,#alphabet do
+        local x,y=68+64*((i-1)%13),183+54*((i-1)//13)
+        local c=alphabet:sub(i,i) if c==" " then c="Space" end
+        local on=U.sel==i
+        box(x,y,58,47,on and ROSE or WHITE)
+        border(x,y,58,47,on and INK or PINK,2)
+        label(c,x+29,y+11,"head",24,on and WHITE or INK,"center",50)
+        hit(i,x,y,58,47)
+    end
+end
+local function drawSettings()
+    panel("Settings","Up / Down  Select     Left / Right  Adjust     X  Toggle")
+    for i,a in ipairs(settings) do
+        local y=99+(i-1)*40
+        local value=G.settings[a[2]]
+        local on=i==U.sel
+        if on then box(52,y,851,38,0xffc7e4) box(52,y,5,38,ROSE) end
+        label(a[1],73,y+7,"ui",21,INK)
+        if a[3] then
+            box(471,y+16,281,6,0xe5b5cd)
+            local w=(value-a[3])/(a[4]-a[3])*281
+            box(471,y+16,w,6,ROSE) box(464+w,y+8,15,22,ROSE)
+            label(value==105 and "Instant" or str(value)..(i==2 and " s" or i>2 and "%" or ""),865,y+7,"ui",21,INK,"right")
+        else label(value and "On" or "Off",865,y+7,"head",20,value and ROSE or INK,"right") end
+        hit(i,52,y,851,39)
+    end
+end
+local function drawSlots()
+    panel((U.saving and "Save Game" or "Load Game").."     "..(U.bank+1).." / 6","L / R  Page     Square  Delete     Triangle  Quick slot")
+    label("<",795,42,"menu",26,ROSE) label(">",874,42,"menu",26,ROSE)
+    hit("prev",757,30,78,58) hit("next",835,30,80,58)
+    for i=1,6 do
+        local x=55+290*((i-1)%3) local y=100+159*((i-1)//3)
+        local id=i+6*U.bank local a=activeSlot(id)
+        box(x,y,266,148,WHITE)
+        if a then
+            local bg=Images[a.bg]
+            if bg then img(bg[1][1],x+4,y+4,258,104) end
+            box(x+3,y+77,260,32,INK,190)
+            label(a.side and ("Side Stories   /   "..a.side) or (a.name.."    Chapter "..a.chapter),x+12,y+82,"ui",17,WHITE,nil,239)
+            label(a.stamp,x+12,y+116,"ui",17,INK)
+        else label("Empty slot",x+133,y+63,"menu",22,0xc0a1b3,"center") end
+        box(x+3,y+3,45,33,ROSE)
+        label(str(id),x+25,y+10,"ui",18,WHITE,"center")
+        border(x,y,266,148,i==U.sel and ROSE or 0xffc9e6,i==U.sel and 5 or 2)
+        hit(i,x,y,266,148)
+    end
+    local auto=activeSlot(0)
+    label("Quick slot     "..(auto and auto.stamp or "Empty"),55,429,"ui",19,ROSE)
+    hit("quick",45,418,467,44)
+end
+function drawMenu()
+    local p=U.page
+    if p=="welcome" then
+        movingDots()
+        modal("This game is not suitable for children or those who are easily disturbed.\n\nIt contains depictions of depression, self-harm and suicide. You can enable content warnings and reduce graphic effects in Settings.\n\nDo you wish to continue?","Continue","Quit",U.sel)
+    elseif p=="title" then titleArt()
+    elseif p=="early" then
+        box(0,0,W,H,0x080808) img("cg/s_kill_early",407,20,146,514)
+        if T-U.early>12 then label("Now everyone can be happy.",480,248,"mono",20,WHITE,"center") end
+    elseif p=="name" then drawName()
+    elseif p=="settings" then drawSettings()
+    elseif p=="slots" then drawSlots()
+    elseif p=="help" then
+        panel("Controls","The front screen also supports taps. Use Exit DDLC to visit the Plus desktop.")
+        local names={"Cross","Circle","Square","Triangle","L trigger","R trigger","Start","Select","D-pad / left stick"}
+        local actions={"Reveal text, advance dialogue or confirm","Back, hide text or restore the dialogue window","Toggle automatic reading","Open the game menu","Review dialogue history","Hold to skip read text. Change the limit in Settings.","Open or close the game menu","Quick save during dialogue","Navigate menus, select a word or scroll a poem"}
+        for i,k in ipairs(names) do local y=109+39*(i-1)
+            label(k,63,y,"head",21,ROSE) label(actions[i],300,y,"ui",21,INK,nil,596) end
+    elseif p=="pause" then
+        img("gui/game_menu",0,0,W,H) box(0,0,W,H,0xffedf7,224)
+        for i,v in ipairs(pauseActions) do
+            local y=66+(i-1)*52
+            if i==U.sel then box(22,y-6,228,45,0xffb8d8) box(22,y-6,5,45,ROSE) end
+            label(v,48,y,i==U.sel and "hot" or "round",27,WHITE)
+            hit(i,10,y-8,238,49)
+        end
+        img("gui/logo",472,93,260,260)
+        label(S.side and "Side Stories" or "Chapter "..str(S.v.chapter),601,378,"menu",31,ROSE,"center")
+        label("Start   /   Resume",601,432,"ui",20,INK,"center")
+    elseif p=="history" then
+        panel("History","Up / Down  Scroll      Left / Right  Page")
+        for i=1,15 do local a=U.history[i+U.offset]
+            if a then label(a[1],65,98+24*(i-1),a[2] and "head" or "dark",18,a[2] and ROSE or INK,nil,800) end
+        end
+        bar(894,100,6,352,U.offset,#U.history,15)
+    else drawDesktop() end
+end

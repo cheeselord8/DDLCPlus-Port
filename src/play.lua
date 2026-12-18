@@ -1,0 +1,311 @@
+local centers={["11"]=480,["21"]=300,["22"]=660,["31"]=180,["32"]=480,["33"]=780,["41"]=150,["42"]=370,["43"]=590,["44"]=810}
+local isChar={sayori=true,natsuki=true,yuri=true,monika=true,nf1=true,nf2=true,stab_censor=true}
+local function cx(tr) return centers[tr:match("(%d%d)$") or ""] or 480 end
+local function actor(p)
+    local tr=p.tr
+    local name=p.name
+    local v=p.variant~="" and p.variant or "1"
+    if name=="yuri" and v=="oneeye" then v="oneeye_base" end
+    if name=="yuri" and v=="stab_6" then v="stab_6_base" end
+    local list=Images[name.." "..v] or Images[name.." 1a"] or Images[name.." 1"]
+    if not list then return end
+    local t=clamp((T-p.since)*4,0,1)
+    local f=tr:sub(1,1)
+    if f=="i" or U.fast then t=1 end
+    local step=1-(1-t)^3
+    local x=cx(tr)
+    local scale=f=="f" and 1.05 or 1
+    local y=f=="s" and 574 or 558
+    if f=="h" then y=y-22*math.sin(math.pi*t) end
+    if f=="d" then y=y+24 end
+    if f=="l" then x=x-(1-step)*520 elseif f=="r" then x=x+(1-step)*520
+    elseif p.prev then x=x*step+cx(p.prev)*(1-step) end
+    if p.prev and p.prev:sub(1,1)=="f" then scale=scale*step+1.05*(1-step)
+    else scale=1+(scale-1)*step end
+    local size=576*scale
+    local opacity=p.prev and 255 or step*255
+    for _,a in ipairs(list) do
+        img(a[1],x-size*.5+a[2]*size/960,y-size+a[3]*size/960,size,size,opacity)
+    end
+    if name=="yuri" and p.variant=="oneeye" then img("yuri/eyesfull",x-size*.5,y-size,size,size) end
+end
+local function sceneImage(key,alpha,tm)
+    if key=="black" or key=="white" or key=="darkred" then box(0,0,W,H,key=="black" and 0 or key=="white" and WHITE or 0x640018,alpha) return end
+    if key=="music_room" then key="bg pmusicroom" end
+    if key=="n_cg1b" then key="n_cg1bimg" end
+    if key=="bsod" then cover("bg/bsod") return end
+    if key=="end" then box(0,0,W,H,0) label("END",480,234,"mono",51,WHITE,"center") return end
+    if key=="noise" then cover("bg/noise"..(math.floor(T*10)%4+1),G.settings.censor and 12 or 68) return end
+    if key=="y_kill" then
+        local n=G.p.yuri_kill or 0
+        local day=n<480 and 1 or n<960 and 2 or 3
+        local light=({"a","b","c"})[1+(n//160)%3]
+        cover("cg/y_kill/yk"..day..light) return
+    end
+    if key=="poem_special5" and T-S.time>8 then key="poem_special5b" end
+    if key=="poem_special5b" then cover("poem_special/poem_special5b") return end
+    local images=Images[key] or Images[key:gsub(" ","_")] or Images[key:gsub("_zoom$","")]
+    if not images then return end
+    for _,a in ipairs(images) do
+        local n=a[1] local p=Tex[n]
+        if p then
+            local r=p[3]/p[4]
+            if key:match("highlight") then alpha=135+70*math.sin(T*2) end
+            if math.abs(r-960/540)<.04 then
+                local s=key:find("_zoom") and math.min(1.15,1+(tm or 0)*.018) or 1
+                img(n,480-480*s,272-270*s,960*s,540*s,alpha)
+            elseif r<.55 and key:find("s_kill") then
+                img(n,410,2,p[3],p[4],alpha)
+            else
+                local h=math.min(544,p[4]) local w=h*r
+                img(n,480-w/2,272-h/2,w,h,alpha)
+            end
+        end
+    end
+end
+local function credits()
+    local t=T-(S.credits or S.time)
+    local plus=S.b=="pluscredits" or S.b=="pluscredits_start"
+    local scenes=plus and {"gallery/gallery_sm","gallery/gallery_sy","gallery/gallery_nm","gallery/gallery_sn","gallery/gallery_ym","gallery/gallery_ny","gallery/gallery_epilogue"} or nil
+    local n=math.floor(math.max(0,t-(plus and 15 or 40))/9.6)
+    if plus then cover(scenes[(n%#scenes)+1])
+    elseif t>=40 then cover("cg/credits/cred"..((n%10)+1)..(G.p.clear[n%10+1]==1 and "" or "b"))
+    else box(0,0,960,544,0) end
+    box(0,0,W,H,0x151526,110)
+    img("gui/logo",411,38,138,138)
+    label(plus and "Doki Doki Literature Club Plus!" or "Doki Doki Literature Club!",480,192,"round",34,WHITE,"center")
+    local groups={{"Created by","Team Salvato"},{"Writing, programming and music","Dan Salvato"},{"Character art","Satchely"},{"Background art","Velinquent"},{"DDLC Plus!","Team Salvato   /   Serenity Forge"},{"Music","Dan Salvato   /   Nikki Kaelar"},{"Special thanks",G.p.playername}}
+    local group=groups[1+(math.floor(t/6)%#groups)]
+    label(group[1],480,317,"ui",23,WHITE,"center")
+    label(group[2],480,357,"head",35,WHITE,"center",875)
+end
+function drawStage()
+    box(0,0,W,H,0)
+    if S.credits and (S.b=="credits" or S.b:find("^pluscredits")) then credits() return end
+    sceneImage(S.bg)
+    for _,p in ipairs(S.layers) do
+        local name=p.name local elapsed=T-p.since
+        if isChar[name] then actor(p)
+        elseif name=="console_bg" then box(15,4,577,175,0x111217,232)
+        elseif p.content and name:find("^console") then
+            paragraph(p.content,29,25,"mono",14,WHITE,553,18,8)
+        elseif name~="bg" and not name:find("_sticker") then
+            local key=p.variant=="" and name or name.." "..p.variant
+            local opacity=255
+            if p.tr=="cgfade" then opacity=255*clamp(elapsed*3,0,1) end
+            if name=="white" and elapsed>1 and S.state=="line" then opacity=0 end
+            if name=="black" and (S.state=="line" and elapsed>1 and #S.layers>2) then opacity=0 end
+            sceneImage(key,opacity,elapsed)
+        end
+    end
+    if S.fx>T and not G.settings.censor then
+        local t=math.floor(T*24)
+        for i=1,10 do box((i*97+t*29)%640,(i*431+t*73)%540,365,2+(i*4)%19,i%2==0 and 0x800e41 or 0x060817,145) end
+    end
+    if S.slide>T then
+        local a=(S.slide-T)/.35
+        if (S.transition or ""):find("wipe") then box(0,0,960*a,544,0xffc7e4,177)
+        else box(0,0,960,544,0,a*205) end
+    end
+end
+local quick={"History","Skip","Auto","Save","Load","Settings","Menu"}
+local function lineRows()
+    if not U.layout or U.layout.key~=S.line then
+        local size=22
+        local r=wrap(S.line,"say",size,746)
+        while #r>4 and size>16 do size=size-1 r=wrap(S.line,"say",size,746) end
+        U.layout={key=S.line,size=size,rows=r}
+    end
+    return U.layout
+end
+local function drawText()
+    if U.hidden or not S.line then return end
+    local monika=G.p.playthrough==3 and not S.side
+    local color=G.settings.contrast and 0x291e34 or PINK
+    img(monika and "gui/textbox_monika" or "gui/textbox",73,383,814,157,monika and 255 or 226)
+    if G.settings.contrast then box(77,387,806,149,color,234) end
+    if S.speaker~="" then
+        local w=clamp(width(S.speaker,"round",24)+49,158,310)
+        img("gui/namebox",104,347,w,39)
+        label(S.speaker,104+w/2,354,"round",24,WHITE,"center",w-12)
+    end
+    local layout=lineRows()
+    local left=math.floor(S.progress or 0)
+    local dark=S.v.style.say_dialogue=="edited"
+    for i,r in ipairs(layout.rows) do
+        if left<=0 then break end
+        label(utfcut(r,left),106,398+(i-1)*26,dark and "dark" or "say",layout.size,dark and 0 or WHITE,nil,750)
+        left=left-(utf8.len(r) or 0)-1
+    end
+    if S.progress>=(utf8.len(S.line) or 0) then
+        img("gui/ctc",842,499+3*math.sin(T*5),22,20)
+    end
+    if S.v.quick_menu~=0 then
+        for i,v in ipairs(quick) do
+            local active=(i==3 and U.auto) or (i==2 and U.skip)
+            local x=230+(i-1)*83
+            label(v,x,512,"ui",17,active and WHITE or (monika or G.settings.contrast) and PALE or 0x763352,"center")
+            hit("q"..i,x-41,498,82,45)
+        end
+    end
+    if U.fast or U.auto then
+        box(0,19,129,34,INK,172) label(U.fast and "Skipping >>" or "Auto",63,26,"ui",18,WHITE,"center")
+    end
+end
+local function drawChoices()
+    local list=S.choices or {{"Natsuki."},{"Yuri."}}
+    local y=230-#list*32
+    local shake=clamp(S.v.menu_clicked or 0,0,9)
+    for i,p in ipairs(list) do
+        local x=480+math.sin(T*24+i)*shake
+        local w=clamp(width(p[1],"dark",22)+100,475,805)
+        local on=U.sel==i and not S.fake
+        if S.rigged and i==3 then on=true end
+        local dy=y+(i-1)*65
+        box(x-w/2,dy,w,49,on and 0xff9dc8 or WHITE)
+        border(x-w/2,dy,w,49,on and ROSE or 0xffaed5,4)
+        label(p[1],x,dy+13,"dark",22,INK,"center",w-32)
+        hit(i,x-w/2,dy,w,49)
+    end
+end
+local function drawPoetry()
+    local g=S.game
+    img((g.corrupt or G.p.playthrough==3) and "bg/notebook-glitch" or "bg/notebook",-151,0,1460,544)
+    label("Poem",414,46,"pen",35,INK)
+    label((G.p.playthrough==2 and S.v.chapter==2 and string.rep("1",g.turn) or tostring(g.turn)).." / 20",845,46,"pen",33,INK,"right",230)
+    for i=1,10 do
+        local x=348+254*((i-1)//5) local y=114+67*((i-1)%5)
+        if i==U.sel then box(x,y,239,51,PINK,147) border(x,y,239,51,ROSE,2) end
+        label(poemWord(i),x+118,y+10,"pen",31,i==U.sel and 0x882c58 or INK,"center",224)
+        hit(i,x,y,239,55)
+    end
+    local cast=G.p.playthrough==3 and {{4,109,"m"}} or G.p.playthrough==0 and {{1,6,"s"},{2,112,"n"},{3,216,"y"}} or {{2,68,"n"},{3,183,S.v.chapter==2 and "y_cut" or "y"}}
+    for _,a in ipairs(cast) do
+        local jump=g.last==a[1] and clamp((T-g.bounce)*2.1,0,1) or 1
+        local move=math.sin(jump*math.pi)*79
+        local key=a[3]=="y_cut" and "y_sticker_cut" or a[3].."_sticker"
+        local texture="gui/"..key.."_"..(jump<1 and 2 or 1)
+        local p=Tex[texture]
+        if p then img(texture,a[2],370-move+3*math.sin(2*T+a[1]),112,112*p[4]/p[3]) end
+    end
+    label("Choose a word",612,478,"pen",25,0x80415c,"center")
+end
+local function poemLayout()
+    local p=Poems[S.paper]
+    if not p then return nil end
+    if not U.paper or U.paper.key~=S.paper then
+        local font=({sayori="s1",yuri="y1",natsuki="n1",monika="m1"})[p[1]]
+        local size=({sayori=26,yuri=29,natsuki=24,monika=27})[p[1]]
+        if S.paper=="poem_y22" or S.paper=="poem_y23" then font="y2" size=25 end
+        local rows=wrap(p[3],font,size,544)
+        local lh=math.floor(size*1.14) local count=math.floor(396/lh)
+        U.paper={key=S.paper,rows=rows,max=math.max(0,#rows-count),count=count,lh=lh,font=font,size=size,title=p[2]}
+    end
+    return U.paper
+end
+local function drawPaper()
+    local l=poemLayout()
+    if not l then return end
+    box(0,0,W,H,0x1e1323,148)
+    local bg="bg/poem"
+    if type(S.paperBg)=="string" and S.paperBg:find("^bg/poem") then bg=S.paperBg:gsub("%.jpg$","") end
+    if S.paper=="poem_pm1" then bg="bg/poem_pm1" end
+    img(bg,166,2,628,540)
+    local color=0x291e22
+    label(l.title,202,25,l.font,l.size+5,color,nil,539)
+    paragraph(l.rows,202,75,l.font,l.size,color,544,l.lh,l.count,S.scroll)
+    bar(770,68,5,411,S.scroll,#l.rows,l.count)
+    label(S.scroll<l.max and "Down  Scroll     X  Next page" or "X  Continue",753,500,"ui",17,INK,"right")
+    hit("paperUp",167,0,620,205) hit("paperDown",167,266,620,278)
+end
+function drawStory()
+    if not S then return end
+    drawStage()
+    if S.state=="line" or S.state=="choice" and S.window then drawText() end
+    if S.fake then drawChoices() end
+    if S.state=="choice" then drawChoices()
+    elseif S.state=="poetry" then drawPoetry()
+    elseif S.state=="paper" then drawPaper()
+    elseif S.state=="dialog" or S.state=="confirm" then
+        local confirm=S.state=="confirm"
+        modal(S.message,confirm and "Yes" or "OK",confirm and "No" or nil,U.sel)
+    elseif S.state=="still" then label("X  Continue",934,510,"ui",17,ROSE,"right")
+    end
+end
+local function clickQuick(i)
+    if i==1 then openHistory()
+    elseif i==2 then U.skip=not U.skip U.auto=false
+    elseif i==3 then U.auto=not U.auto U.skip=false
+    elseif i==4 or i==5 then
+        if G.p.playthrough==3 and not S.side then toast("Unavailable in this scene.") return end
+        openSlots(i==4,"pause")
+    elseif i==6 then settingsFrom("pause")
+    elseif i==7 then pauseGame() end
+end
+function storyInput(k,dt)
+    pump()
+    if not S or U.page~="story" then return end
+    local state=S.state
+    if k.start or k.tri then pauseGame() return end
+    if U.hidden then if k.ok or k.back or k.touch then U.hidden=false end return end
+    if state=="line" and k.back then U.hidden=true U.auto=false U.skip=false return end
+    if state=="line" and k.l then openHistory() return end
+    if type(k.tap)=="string" and k.tap:sub(1,1)=="q" then clickQuick(tonumber(k.tap:sub(2))) return end
+    if k.select and state=="line" and (S.side or G.p.playthrough~=3) and S.v.quick_menu==1 then saveSlot(0) return end
+    if k.sq and state=="line" then U.auto=not U.auto U.skip=false end
+    if k.r and G.p.playthrough==3 and S.b:match("^ch30_") and not truth(G.p.tried_skip) and G.p.autoload=="ch30_autoload" then
+        beginStory("ch30_noskip",false) pump() return
+    end
+    U.fast=(k.rHeld or U.skip) and truth(S.v.config.allow_skipping) and (G.settings.skip or wasSeen() or S.b=="yuri_kill_2")
+    S.v.config.skipping=U.fast and 1 or 0
+    if U.skip and not U.fast then U.skip=false toast("Skipping stops at unread text.") end
+    if state=="poetry" then
+        local g=S.game
+        if T-g.start>122 and not G.unlocks.poetry_slam then unlock("poetry_slam") end
+        if k.left or k.right then U.sel=(U.sel+4)%10+1 end
+        if k.up or k.down then U.sel=((U.sel-1)//5)*5+(U.sel-1+(k.up and -1 or 1))%5+1 end
+        if type(k.tap)=="number" then U.sel=k.tap k.ok=true end
+        if k.ok then pickWord(U.sel) end
+    elseif state=="paper" then
+        local l=poemLayout()
+        if not l then advance() return end
+        if k.up or k.down or k.l or k.r or k.tap=="paperUp" then
+            S.scroll=clamp(S.scroll+(k.up and -1 or k.down and 1 or k.r and l.count or -l.count),0,l.max)
+        elseif k.ok or k.touch or k.back then
+            if S.scroll<l.max and not k.back then S.scroll=math.min(l.max,S.scroll+l.count)
+            else uiSound("pageflip") advance() end
+        end
+    elseif state=="dialog" or state=="confirm" then
+        if state=="confirm" and (k.right or k.left or k.up or k.down) then U.sel=3-U.sel end
+        if type(k.tap)=="number" then U.sel=k.tap k.ok=true end
+        if k.ok or k.back then advance(k.back and 2 or U.sel) end
+    elseif state=="choice" then
+        move(k,#S.choices,1,true)
+        S.progress=10000
+        if S.rigged and T-S.time>.5 then U.sel=3 end
+        if k.ok then uiSound() advance(U.sel) end
+    elseif state=="delay" then
+        if S.duration<=T-S.time or k.ok or k.touch or U.fast then advance() end
+    elseif state=="still" then
+        if k.ok or k.touch then advance() end
+    elseif state=="line" then
+        local total=utf8.len(S.line) or #S.line
+        local speed=G.settings.speed
+        if S.cps and S.cps>0 then speed=S.cps end
+        local ready=S.progress>=total
+        if k.ok or k.touch then
+            if U.skip or U.auto then U.skip=false U.auto=false
+            elseif ready then advance() return
+            else S.progress=total end
+        end
+        if U.fast and T-S.time>=.045 then advance() return end
+        if speed>=105 then S.progress=total
+        elseif S.progress<total then
+            local delay=0
+            for i,v in ipairs(S.indices or {}) do if S.progress>=v then delay=delay+(S.waits[i] or 0) end end
+            if T-S.time>=S.progress/speed+delay-.02 then S.progress=math.min(total,S.progress+speed*dt) end
+        end
+        if not ready and S.progress>=total then S.ready=T end
+        if S.progress>=total and (U.auto or S.autoNext) and T-(S.ready or S.time)>(S.autoNext and .16 or G.settings.auto+total*.009) then advance() end
+    end
+end
