@@ -7,6 +7,16 @@ function U:autoOff() self.auto=false self.skip=false end''')
 for path in ['src/draw.lua','src/desktop.lua','src/effects.lua','src/play.lua']:
     lua.execute(Path(path).read_text(encoding='utf8'),name=path)
 lua.execute('''
+-- The native renderer receives an offset only after Lua resolves a texture.
+-- A bad key can silently disappear without incrementing the native miss counter.
+local image=img
+local draws=0
+function img(name,...)
+    assert(Tex[name],string.format("Missing texture %s in %s:%s",tostring(name),S.b,S.pc))
+    draws=draws+1
+    return image(name,...)
+end
+function textureDraws() return draws end
 local orig=pump
 local n=0
 local missing={}
@@ -30,5 +40,6 @@ for i,(l,a,t,c) in enumerate(tests):
     print(lua.globals().route(l,a,t,c,i+100),flush=True)
 n,m=lua.globals().countDraws()
 print("render calls",n)
+print("resolved texture lookups",lua.globals().textureDraws())
 print("other layers",sorted(m.keys()))
 

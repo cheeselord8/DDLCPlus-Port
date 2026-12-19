@@ -118,3 +118,85 @@ h.press('r o')
 h.check('U.notices[5]==0')
 h.glitch_free()
 print('PASS initial playlist transport and library notices via both mini player routes')
+# Exercise the packaged UI using an in-memory collection. The separate campaign
+# check acquires every unlock through the normal story and desktop mechanics.
+h.clean()
+g.setLanguage(1)
+h.run('''
+for _,id in ipairs(Counted) do G.unlocks[id]=true end
+for _,v in ipairs(Gallery) do G.unlocks[v[4]]=true end
+for _,v in ipairs(Mail) do G.unlocks[v[4]]=true end
+unlockedExtras()
+local draw=img
+local covers=cover
+function img(name,...)
+    assert(Tex[name],name)
+    return draw(name,...)
+end
+function cover(name,...)
+    assert(Tex[name],name)
+    return covers(name,...)
+end
+''')
+def verify_bitmap(name):
+    t=g.Tex[name]
+    assert t,name
+    pixels=h.bitmap(t[1],t[2])
+    assert pixels.width>0 and pixels.height>0 and pixels.getbbox(),name
+h.tap(120,158)
+h.page("sides")
+for i in range(1,len(g.Sides)+1):
+    assert g.U.sel==i and g.sideOpen(i,1)
+    h.press("d")
+h.press("o")
+h.tap(108,255)
+h.page("gallery")
+for i in range(1,len(g.Gallery)+1):
+    assert g.U.sel==i
+    verify_bitmap("th/"+str(i))
+    verify_bitmap(g.Gallery[i][3])
+    h.press('x x r d')
+    h.page('art')
+    h.check("U.zoom and U.panx<0 and U.pany<0")
+    h.press("R")
+    assert g.U.sel==i%len(g.Gallery)+1 and not g.U.zoom
+    h.press("o")
+    h.page("gallery")
+h.press('o')
+print("PASS",len(g.Sides),"unlocked Side Stories entries,",len(g.Gallery),"thumbnails, images, zoom, pan and navigation")
+for i in range(1,len(g.Songs)+1):
+    song=g.Songs[i]
+    verify_bitmap('jukebox_images/'+song[8])
+h.run('G.playlist={} for i=1,#Songs do G.playlist[i]=i end')
+h.tap(110,309)
+h.press("tri x")
+for i in range(1,len(g.Songs)+1):
+    h.page('music')
+    assert g.U.music==i,(g.U.music,i)
+    h.check('not U.paused and U.playlist')
+    h.press("R")
+assert g.U.music==1
+h.press("x o")
+h.page("desktop")
+print("PASS",len(g.Songs),"cover art and playback requests including variants")
+h.tap(110,353)
+h.page("mail")
+for lang in range(1,len(g.Languages)+1):
+    g.setLanguage(lang)
+    g.U.sel=1
+    for i in range(len(g.Mail),0,-1):
+        h.press('x')
+        h.page('reader')
+        r=g.U.reader
+        assert r.body==g.loc(g.Mail[i][3]) and g.G.mail[i]
+        check_text(r.title,'head')
+        check_text(r.body)
+        while g.U.offset<r.max:
+            prev=g.U.offset
+            h.press('R')
+            assert prev<g.U.offset<=r.max
+        h.press('o d')
+        h.page("mail")
+h.check('G.unlocks.email3_read')
+h.glitch_free()
+print('PASS',len(g.Mail)*len(g.Languages),'translated mail views, paging, read markers and unlock')

@@ -70,9 +70,11 @@ try {
         if (!$VerifyOnly) {Invoke-PortPython build}
         Invoke-PortPython verify
         foreach($name in 'regress','campaign','check_features','check_library','check_controls'){Invoke-PortPython $name @('--normal','--built')}
+        Invoke-PortPython check_media @('--built')
         Invoke-PortPython check_scenes @('--built')
         Invoke-PortPython check_text @('--built')
     } else {
+        Invoke-PortPython check_media
         Invoke-PortPython check_scenes
         Invoke-PortPython check_text
     }
