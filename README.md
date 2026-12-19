@@ -4,7 +4,7 @@
 
 # DDLC Plus! for PlayStation Vita
 
-◦This port is unofficial homebrew project and is not affiliated with Team Salvato. Please support the official game. You can get Doki Doki Literature Club Plus at: https://ddlc.plus/
+◦This port is unofficial homebrew project and is not affiliated with Team Salvato. Please support the official game. You can get Doki Doki Literature Club Plus on an official platform at: https://ddlc.plus/
 
 ◦Second bubble, DDLC Plus QA (DDLPQ0001) is a test place that has its own separate saves, a test label in the corner and chapter shortcuts, so skip it if you don't want spoilers.
 
