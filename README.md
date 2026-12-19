@@ -3,6 +3,7 @@
 *Second bubble, DDLC Plus QA (DDLPQ0001) is a test place that has its own separate saves, a test label in the corner and chapter shortcuts, so skip it if you don't want spoilers.*
 To get to the fake Plus desktop choose Exit DDLC or press Circle on the title screen. In the middle of a story, press Start and then choose Exit DDLC.
 
+
 *Controls*
 
 Story:
