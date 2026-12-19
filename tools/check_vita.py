@@ -42,6 +42,11 @@ if __name__=='__main__':
                 assert 320<=x<=940 and 320<=x2<=940 and 5<=y<=470 and 5<=y2<=470
                 assert 200<=ms<=1100
                 cmd=f'swipe {x} {y} {x2} {y2} {ms}'
+            elif action.startswith('!'):
+                stick={'!up':(128,12),'!down':(128,243),'!left':(12,128),'!right':(243,128)}
+                x,y=stick[action]
+                ms=120
+                cmd=f'stick {x} {y} 128 128 {ms}'
             else:
                 key,*duration=action.split('=')
                 assert key in ('up','down','left','right','square','triangle','cross','circle','start','select','l','r','l2','r2')

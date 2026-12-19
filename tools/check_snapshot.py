@@ -6,7 +6,9 @@ from host import Host
 def inspect(root):
     h=Host(qa=False,source=True)
     g=h.g
-    files=(root/'hashes.txt').read_text(encoding="ascii").splitlines()
+    index=root/'hashes.txt'
+    if not index.exists():index=root/'sums.txt'
+    files=index.read_text(encoding='ascii').splitlines()
     for entry in files:
         digest,name=entry.split()
         assert re.fullmatch(r'(?:profile|slot\d{1,2})\.(?:sav|bak)',name)
