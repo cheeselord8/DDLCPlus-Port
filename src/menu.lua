@@ -166,7 +166,7 @@ function menuInput(k)
         end
     elseif p=="help" then if k.ok or k.back then backMenu() end
     elseif p=="pause" then
-        if k.back or k.start then backStory() return end
+        if k.back or k.start or k.tri then backStory() return end
         move(k,#pauseActions,1,true)
         if k.ok then
             if U.sel==1 then backStory()

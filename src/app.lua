@@ -55,10 +55,16 @@ function tick(t,delta,new,held,x,y,touch)
     if drawQA then drawQA() end
     drawInfo()
     local drag=U.drag and "drawing" or "idle"
-    if U.lastDrag~=drag or new~=0 or touch or U.last~=U.page or (S and (S.state~=U.lastState or (S.pc~=U.lastPc or S.b~=U.lastBlock) and not S.b:find('yuri_kill_2'))) then
-        U.lastDrag=drag
+    local mode=""
+    if S and U.page=="story" then
+        mode=U.hidden and " hidden" or U.auto and " auto" or U.fast and " fast" or U.skip and " skip" or ""
+        if S.state=="choice" and S.choices then mode=mode.." choices="..#S.choices end
+        if S.state=="paper" then mode=mode.." scroll="..S.scroll end
+    end
+    if U.lastMode~=mode or U.lastDrag~=drag or new~=0 or touch or U.last~=U.page or (S and (S.state~=U.lastState or (S.pc~=U.lastPc or S.b~=U.lastBlock) and not S.b:find('yuri_kill_2'))) then
+        U.lastDrag=drag U.lastMode=mode
         U.last=U.page U.lastState=S and S.state U.lastPc=S and S.pc U.lastBlock=S and S.b
-        log("STATE "..U.page.." sel="..U.sel.." "..(S and (S.b..":"..S.pc.." "..tostring(S.state).." "..(S.game and S.game.turn or "")) or "").." act="..str(G.p.playthrough)..(U.dialog and " confirm" or "")..(U.page=="desktop" and " "..drag.." boxes="..(G.boxes or 0) or ""))
+        log("STATE "..U.page.." sel="..U.sel.." "..(S and (S.b..":"..S.pc.." "..tostring(S.state).." "..(S.game and S.game.turn or "")) or "").." act="..str(G.p.playthrough)..(U.dialog and " confirm" or "")..(U.page=="desktop" and " "..drag.." boxes="..(G.boxes or 0) or "")..mode)
     end
     if G.dirty and T>(U.lastPersist or 0)+3 then G.dirty=false U.lastPersist=T persist() end
     return U.exit or false

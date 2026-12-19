@@ -49,6 +49,12 @@ show('interruption',1.25)
 assert g.G.flags['traceback.txt'] and g.S.state=='delay'
 scene('ch23_m_end',0,2)
 show('letter',1.21)
+scene('ch23_n_end',31,2)
+assert g.S.state=='delay' and g.S.duration==2.5
+h.tick(dt=2.6)
+assert g.S.state=='delay' and g.S.duration==1
+show('warning',.65)
+assert g.findLayer('splash_warning').content==g.persistentText(432) and h.calls==len(g.persistentText(432).replace(' ',''))
 scene('ch30_postpoem',10,3)
 show('room',1.3)
 scene('ch30_endb',0,3)

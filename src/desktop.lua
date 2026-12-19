@@ -41,6 +41,48 @@ local function openReader(title,subtitle,body,from)
     U.reader={title=from=="mail" and loc(title) or title,sub=subtitle,body=loc(body),from=from,sel=U.sel}
     page("reader")
 end
+-- Use the same translation keys as the story. Images can still be viewed
+-- unaltered and selected as wallpaper. Bind by unlock, not gallery order.
+local transcripts={
+    dear_sunshine="s1", bottles="s2", take_my_hand="ps1", become_the_flower="ps2",
+    eagles_can_fly="n1", amy_likes_spiders="n2", ill_be_your_beach="n3", because_you="n3b",
+    the_best_place_in_the_world="pn1", ghost_under_the_light="y1", the_raccoon="y2",
+    beach="y3", ghost_under_the_light_2="y3b", wheel="y22",
+    hole_in_wall="m1", save_me="m2", the_lady_who_knows_everything="m3",
+    hole_in_wall_2="m21", happy_end="m4", dan_message=207, final_message=208,
+    ax_sayori=209, ax_natsuki=210, ax_yuri=211, ax_monika=212
+}
+local function galleryTranscript(item)
+    if item[2]~="Poems" then return end
+    return transcripts[item[4]]
+end
+local function galleryTitle(item)
+    local key=galleryTranscript(item)
+    if type(key)~="string" then return loc(item[1]) end
+    local name="poem_"..key
+    local poet=item[1]:match("^(%a+) %- ")
+    local title=loc(Poems[name][2],PoemTextKeys[name][1])
+    if key=="m21" then title=title.."  II" end
+    return (poet and (storyTerm(poet).." - ") or "")..title
+end
+local function readGallery(item)
+    local key=galleryTranscript(item)
+    if not key or not available(item[4]) then return false end
+    local body
+    if type(key)=="number" then body=persistentText(key)
+    else
+        local name="poem_"..key
+        body=persistentText(PoemTextKeys[name][2])
+    end
+    openReader(galleryTitle(item),loc(item[2]),body,U.page)
+    U.reader.transcript=true
+    return true
+end
+function readEnding()
+    local key=truth(G.p.clearall) and 207 or 208
+    openReader(key==207 and "Dan's Message" or "Final Message","DDLC",persistentText(key),"story")
+    U.reader.transcript=true
+end
 local function startConsole(mode)
     stopAudio(0) U.music=nil
     page(mode)
@@ -249,6 +291,15 @@ local function collectNotices()
     U.notices={[4]=gallery,[5]=music,[2]=sides}
     return U.notices
 end
+local function showLibrary(playlist)
+    page("music") U.playlist=not not playlist
+    if not U.playlist then
+        G.heard=G.heard or {}
+        for _,id in ipairs(songlist()) do G.heard[id]=true end
+        G.dirty=true U.notices=nil
+    end
+    for index,id in ipairs(songlist()) do if U.music==id then U.sel=index break end end
+end
 local function playTrack(id,start,keepQueue)
     if not id then return end
     local s=Songs[id]
@@ -260,6 +311,7 @@ local function playTrack(id,start,keepQueue)
     log("JUKEBOX "..id.." "..name.." "..fmtTime(U.pos))
 end
 local function playNext(delta)
+    if not U.music then U.musicList=U.playlist end
     local list=songlist(true)
     if #list==0 then U.paused=true U.music=nil stopAudio(0) return end
     local idx=0
@@ -312,7 +364,7 @@ local function toggleTrack()
 end
 local function musicAction(k)
     if k.back then toHome() return end
-    if k.tri or k.tap=="tab" then U.playlist=not U.playlist U.sel=1 U.offset=0 return end
+    if k.tri or k.tap=="tab" then showLibrary(not U.playlist) return end
     if k.start or k.tap=="loop" then G.loop=not G.loop toast(G.loop and "Repeat track" or "Play in order") return end
     if k.l or k.r or k.tap=="prevTrack" or k.tap=="nextTrack" then playNext((k.r or k.tap=="nextTrack") and 1 or -1) return end
     if k.tap=="playTrack" and U.music then toggleTrack() return end
@@ -378,8 +430,7 @@ function desktopInput(k)
             if k.r or k.tap=="nextTrack" then playNext(1) return end
             if k.left or k.tap=="playTrack" then toggleTrack() return end
             if k.right or k.tap=="nowPlaying" then
-                U.home=5 page("music") U.playlist=U.musicList
-                for i,id in ipairs(songlist()) do if id==U.music then U.sel=i end end
+                U.home=5 showLibrary(U.musicList)
                 return
             end
         end
@@ -399,11 +450,7 @@ function desktopInput(k)
                 G.dirty=true U.notices=nil
             elseif i==3 then U.path="" page("files")
             elseif i==4 then page("gallery")
-            elseif i==5 then
-                page("music") U.playlist=false
-                G.heard=G.heard or {}
-                for index,id in ipairs(songlist()) do G.heard[id]=true if U.music==id then U.sel=index end end
-                G.dirty=true U.notices=nil
+            elseif i==5 then showLibrary(false)
             elseif i==6 then page("mail")
             elseif i==7 then settingsFrom("desktop")
             elseif i==8 then askExit() end
@@ -439,8 +486,15 @@ function desktopInput(k)
             if k.ok or k.sq then fileOpen(list[U.sel],k.sq) end
         end
     elseif p=="reader" then
-        if k.back then page(U.reader.from,U.reader.sel)
-        else U.offset=clamp(U.offset+(k.down and 1 or k.up and -1 or k.r and 13 or k.l and -13 or 0),0,U.reader.max or 0) end
+        local r=U.reader
+        if k.back or (r.transcript and (k.select or (k.ok and U.offset>=r.max))) then
+            if r.from=="story" then backStory() else page(r.from,r.sel) end
+        else
+            local step=(r.count or 14)-1
+            local nextPage=k.r or k.tap=="nextPage" or (r.transcript and k.ok)
+            local prevPage=k.l or k.tap=="prevPage"
+            U.offset=clamp(U.offset+(k.down and 1 or k.up and -1 or nextPage and step or prevPage and -step or 0),0,r.max or 0)
+        end
     elseif p=="fileimage" then if k.back or k.ok then page("files",U.folderSel) end
     elseif p=="mail" then
         if k.back then toHome() return end
@@ -457,14 +511,20 @@ function desktopInput(k)
         if k.back then toHome() return end
         move(k,#Gallery,5)
         if k.l or k.r then U.sel=clamp(U.sel+(k.l and -15 or 15),1,#Gallery) end
+        if k.select or k.tap=="transcript" then
+            if available(Gallery[U.sel][4]) and galleryTranscript(Gallery[U.sel]) then
+                sawArt() readGallery(Gallery[U.sel]) return
+            end
+        end
         if k.ok then
             if available(Gallery[U.sel][4]) then sawArt() page("art",U.sel) U.zoom=false U.panx=0 U.pany=0
-            else prompt(Gallery[U.sel][5]~="" and Gallery[U.sel][5] or "This picture has not been unlocked.") end
+            else prompt(Gallery[U.sel][5]~="" and loc(Gallery[U.sel][5]) or "This picture has not been unlocked.") end
         end
     elseif p=="art" then
         if k.back then page("gallery",U.sel)
+        elseif k.select then readGallery(Gallery[U.sel])
         elseif k.sq then G.wall=U.sel unlock("change_wallpaper") persist() toast("Desktop wallpaper updated")
-        elseif k.tri then prompt(Gallery[U.sel][6]~="" and Gallery[U.sel][6] or Gallery[U.sel][1])
+        elseif k.tri then prompt(Gallery[U.sel][6]~="" and loc(Gallery[U.sel][6]) or galleryTitle(Gallery[U.sel]))
         elseif k.ok or k.touch then U.zoom=not U.zoom U.panx=0 U.pany=0
         elseif k.l or k.r then galleryMove(k.l and -1 or 1)
         elseif U.zoom then
@@ -615,18 +675,29 @@ function drawDesktop()
         for i,id in ipairs(list) do local m=Mail[id] osRow(i,(not G.mail[id] and "•   " or "")..loc(m[1]),m[2],30,81+(i-1)*45,900,44,i==U.sel) end
     elseif p=="reader" then
         local r=U.reader
-        osWindow(r.title,r.sub,"Up / Down  Scroll      L / R  Page")
+        local size=r.transcript and 23 or 20
+        local lh=r.transcript and 30 or 26
+        r.count=r.transcript and 12 or 14
+        if not r.lines then r.lines=wrap(r.body,"ui",size,850) end
+        r.max=math.max(0,#r.lines-r.count)
+        local hint="Up / Down  Scroll      L / R  Page"
+        if r.transcript then hint=hint..(U.offset>=r.max and "      X  Close" or "      X  Next page") end
+        osWindow(r.title,r.sub,hint)
         box(25,82,909,403,WHITE)
-        if not r.lines then r.lines=wrap(r.body,"ui",20,850) end
-        local n=paragraph(r.lines,47,96,"ui",20,NAVY,850,26,14,U.offset)
-        r.max=math.max(0,n-14) bar(915,96,6,373,U.offset,n,14)
+        local n=paragraph(r.lines,47,96,"ui",size,NAVY,850,lh,r.count,U.offset)
+        bar(915,96,6,373,U.offset,n,r.count)
+        if r.max>0 then
+            label((U.offset+1).." - "..math.min(U.offset+r.count,n).." / "..n,792,513,"small",16,WHITE,"right",202)
+            hit("prevPage",25,82,909,196)
+            hit("nextPage",25,278,909,207)
+        end
     elseif p=="fileimage" then
         osWindow("hxppy thxughts.png","Files","X  Close")
         img(U.viewPath,252,89,456,386)
     elseif p=="music" then drawMusic()
     elseif p=="gallery" then
         local e=Gallery[U.sel]
-        osWindow("Pictures   /   "..e[2],U.sel.." of "..#Gallery,"X  View     L / R  Page     In viewer     Square  Wallpaper     Triangle  Info     X  Zoom")
+        osWindow(loc("Pictures").."   /   "..loc(e[2]),U.sel.." of "..#Gallery,"X  View     L / R  Page     In viewer     Square  Wallpaper     Triangle  Info     X  Zoom")
         local row=math.floor((U.sel-1)/5)
         U.offset=clamp(U.offset,math.max(0,row-2),row)
         for j=1,15 do local i=j+5*U.offset local a=Gallery[i]
@@ -647,8 +718,15 @@ function drawDesktop()
                 hit(i,x,y,167,94)
             end
         end
-        label(available(e[4]) and e[1] or "Locked",31,430,"head",23,NAVY)
-        label(available(e[4]) and e[6] or e[5],32,463,"small",17,BLUE,nil,880)
+        local unlocked=available(e[4])
+        local read=unlocked and galleryTranscript(e)
+        label(unlocked and galleryTitle(e) or loc("Locked"),31,430,"head",23,NAVY,nil,read and 660 or 880)
+        label(loc(unlocked and e[6] or e[5]),32,463,"small",17,BLUE,nil,read and 660 or 880)
+        if read then
+            box(718,429,205,47,BLUE)
+            label("Select   Read text",820,443,"head",18,WHITE,"center",192)
+            hit("transcript",714,419,214,72)
+        end
         bar(937,81,5,331,U.offset,math.ceil(#Gallery/5),3)
     elseif p=="art" then
         local a=Gallery[U.sel]

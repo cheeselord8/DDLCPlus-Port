@@ -131,6 +131,9 @@ function drawStage()
         if not p.leaving or T-p.leaving<p.leaveTime then
             if p.layer=="front" then artCamera() end
             if isChar[name] then actor(p)
+            elseif name=="splash_warning" and p.content then
+                local rows=wrap(interpolate(loc(p.content)),"dark",28,865)
+                paragraph(rows,480,272-#rows*17,"dark",28,0,875,35,8,0,"center")
             elseif name=="console_bg" then box(15,4,577,175,0x111217,232)
             elseif p.content and name:find("^console") then
                 local lines=wrap(p.content,"mono",14,553)
@@ -285,7 +288,12 @@ function drawStory()
     elseif S.state=="dialog" or S.state=="confirm" then
         local confirm=S.state=="confirm"
         modal(S.message,confirm and "Yes" or "OK",confirm and "No" or nil,U.sel)
-    elseif S.state=="still" then label("X  Continue",934,510,"ui",17,ROSE,"right")
+    elseif S.state=="still" then
+        label("X  Continue",934,510,"ui",17,ROSE,"right")
+        if S.b=="postcredits_loop" then
+            label("Select  Read text",26,510,"ui",17,ROSE)
+            hit("transcript",0,488,212,56)
+        end
     end
 end
 local function clickQuick(i)
@@ -344,6 +352,7 @@ function storyInput(k,dt)
     elseif state=="delay" then
         if S.duration<=T-S.time or (not S.credits and (k.ok or k.touch or U.fast)) then advance() end
     elseif state=="still" then
+        if S.b=="postcredits_loop" and (k.select or k.tap=="transcript") then readEnding() return end
         if k.ok or k.touch then advance() end
     elseif state=="line" then
         local total=utf8.len(S.line) or #S.line
