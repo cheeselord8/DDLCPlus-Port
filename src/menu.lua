@@ -10,7 +10,8 @@ local settings={
     {"Content warnings","warn"},
     {"Reduce graphic effects","censor"},
     {"High-contrast text","contrast"},
-    {"Touchscreen","touch"}
+    {"Touchscreen","touch"},
+    {"Story language","language"}
 }
 local function backMenu()
     if U.origin=="pause" then page("pause",U.originSel)
@@ -23,7 +24,7 @@ end
 local function newGame()
     chooseSpecialPoems()
     if G.p.playthrough==1 or G.p.playthrough==2 then unlock("act_2") end
-    if G.p.playthrough==0 and (G.p.playername or "")=="" then U.text="" page("name")
+    if G.p.playthrough==0 then U.text="" page("name")
     else persist() beginStory("start",false) end
 end
 local function finishName()
@@ -66,6 +67,7 @@ local function settingInput(k)
     local s=settings[U.sel]
     if k.ok or k.left or k.right then
         local key=s[2]
+        if key=="language" then languageMenu() return end
         if s[3] then
             G.settings[key]=clamp(G.settings[key]+(k.left and -1 or 1)*s[5],s[3],s[4])
             if k.touch and k.x>=460 then G.settings[key]=clamp(s[3]+round((k.x-471)/281*(s[4]-s[3])/s[5])*s[5],s[3],s[4]) end
@@ -133,6 +135,13 @@ function menuInput(k)
         if k.back or k.ok or k.touch then desktop(3) end
     elseif p=="name" then nameInput(k)
     elseif p=="settings" then settingInput(k)
+    elseif p=="languages" then
+        if k.back then page("settings",#settings) return end
+        move(k,#Languages,2)
+        if k.ok then
+            setLanguage(U.sel) persist()
+            page("settings",#settings)
+        end
     elseif p=="help" then if k.ok or k.back then backMenu() end
     elseif p=="pause" then
         if k.back or k.start then backStory() return end
@@ -184,7 +193,7 @@ local function titleArt()
             box(13,y-5,204,41,0xffb3d5,186) box(13,y-5,5,41,ROSE)
             label(">",25,y+1,"menu",26,ROSE)
         end
-        label(v,47,y,i==U.sel and "hot" or "round",27,WHITE,nil,165)
+        label(loc(v),47,y,i==U.sel and "hot" or "round",27,WHITE,nil,165)
         hit(i,0,y-6,226,45)
     end
     label("DDLC Plus!   "..Version,26,509,"ui",16,0x925574,nil,166)
@@ -208,18 +217,21 @@ end
 local function drawSettings()
     panel("Settings","Up / Down  Select     Left / Right  Adjust     X  Toggle")
     for i,a in ipairs(settings) do
-        local y=99+(i-1)*40
+        local y=98+(i-1)*36
         local value=G.settings[a[2]]
         local on=i==U.sel
-        if on then box(52,y,851,38,0xffc7e4) box(52,y,5,38,ROSE) end
+        if on then box(52,y,851,35,0xffc7e4) box(52,y,5,35,ROSE) end
         label(a[1],73,y+7,"ui",21,INK)
-        if a[3] then
+        if a[2]=="language" then
+            local lang=Languages[value or 1]
+            label(lang[2].."   >",865,y+6,"head",20,ROSE,"right",414)
+        elseif a[3] then
             box(471,y+16,281,6,0xe5b5cd)
             local w=(value-a[3])/(a[4]-a[3])*281
             box(471,y+16,w,6,ROSE) box(464+w,y+8,15,22,ROSE)
             label(value==105 and "Instant" or str(value)..(i==2 and " s" or i>2 and "%" or ""),865,y+7,"ui",21,INK,"right")
         else label(value and "On" or "Off",865,y+7,"head",20,value and ROSE or INK,"right") end
-        hit(i,52,y,851,39)
+        hit(i,52,y,851,36)
     end
 end
 local function drawSlots()
@@ -272,6 +284,18 @@ function drawMenu()
         if T-U.early>12 then label("Now everyone can be happy.",480,248,"mono",20,WHITE,"center") end
     elseif p=="name" then drawName()
     elseif p=="settings" then drawSettings()
+    elseif p=="languages" then
+        panel("Story language","X  Apply     Dialogue, poems and desktop text    /    Vita controls in English")
+        for i,lang in ipairs(Languages) do
+            local x=57+433*((i-1)%2) local y=102+60*((i-1)//2)
+            local on=i==U.sel
+            box(x,y,410,52,on and ROSE or WHITE)
+            border(x,y,410,52,on and INK or 0xffc7e4,2)
+            label(lang[2],x+19,y+13,"head",23,on and WHITE or INK,nil,245)
+            if lang[3]~=lang[2] then label(lang[3],x+390,y+16,"ui",17,on and PALE or ROSE,"right",161) end
+            if i==(G.settings.language or 1) then box(x,y,8,52,PINK) end
+            hit(i,x,y,410,52)
+        end
     elseif p=="slots" then drawSlots()
     elseif p=="help" then
         panel("Controls","The front screen also supports taps. Use Exit DDLC to visit the Plus desktop.")
@@ -284,7 +308,7 @@ function drawMenu()
         for i,v in ipairs(pauseActions) do
             local y=66+(i-1)*52
             if i==U.sel then box(22,y-6,228,45,0xffb8d8) box(22,y-6,5,45,ROSE) end
-            label(v,48,y,i==U.sel and "hot" or "round",27,WHITE)
+            label(loc(v),48,y,i==U.sel and "hot" or "round",27,WHITE,nil,189)
             hit(i,10,y-8,238,49)
         end
         img("gui/logo",472,93,260,260)

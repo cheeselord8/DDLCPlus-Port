@@ -34,12 +34,15 @@ local function attr(t,key)
     end
     return 0
 end
-function interpolate(text)
+function interpolate(text,record,previous)
     local s=text:gsub("%[([%w_%.]+)%]",function(k)
         local a,b=k:match("^(%w+)%.(.+)")
         local v=a and attr(get(a),b) or get(k)
-        if v==0 and not a and S.v[k]==nil then return "["..k.."]" end
-        return str(v)
+        if previous and previous[k]~=nil then v=previous[k]
+        elseif v==0 and not a and S.v[k]==nil then return "["..k.."]" end
+        if record then record[k]=str(v) end
+        if k=="player" or k=="currentuser" or k=="persistent.playername" then return str(v) end
+        return storyTerm(str(v))
     end)
     s=s:gsub("{\\?i}",""):gsub("{[^}]-}",""):gsub("<[/!]?[%a][^>]->","")
     return s:gsub("\\n","\n"):gsub("\\'","'"):gsub('^%s+','')
@@ -85,13 +88,15 @@ local function fn(k,a,kw,obj)
     elseif k=="quit" then S.exit="desktop" waitStory("exit")
     elseif k=="pause" then pause(x)
     elseif k=="_window_hide" then S.window=false
-    elseif k=="_screen_confirm" then S.message=x or kw.message or "" waitStory("confirm")
+    elseif k=="_screen_confirm" then S.message=loc(x or kw.message or "") waitStory("confirm")
     elseif k=="_screen_dialog" or k=="call_screen" then
-        S.message=(k=="call_screen" and y or x) or kw.message or ""
+        S.message=loc((k=="call_screen" and y or x) or kw.message or "")
         waitStory("dialog")
     elseif k=="_screen_invert" or k=="_screen_tear" then S.fx=T+0.38
     elseif k=="display_menu" and kw.screen=="rigged_choice" then
-        S.choices={{"Natsuki.",S.pc},{"Yuri.",S.pc},{"Monika.",S.pc}} S.rigged=true waitStory("choice")
+        S.choices={}
+        for i,s in ipairs({"Natsuki.","Yuri.","Monika."}) do S.choices[i]={loc(s),S.pc,s} end
+        S.rigged=true waitStory("choice")
     elseif k=="display_menu" then S.fake=true
     elseif k=="hide_menu" then S.fake=nil
     elseif k=="_screen_poem" then S.paper=x S.paperBg=kw.paper or v.paper
@@ -110,7 +115,9 @@ local function fn(k,a,kw,obj)
         elseif type(x)=="string" then sound(x,0,kw.fadein) end
     elseif k=="stop" then stopAudio(0,kw.fadeout) S.music=nil
     elseif k=="pop" and #S.history>0 then table.remove(S.history)
-    elseif k=="set_last" and #S.history>0 then S.history[#S.history][2]=str(a[#a])
+    elseif k=="set_last" and #S.history>0 then
+        local item=S.history[#S.history]
+        item[2]=str(a[#a]) item[7]=item[2]
     elseif k=="pop_call" then table.remove(S.stack)
     elseif k=="get_return_stack" then return S.stack
     elseif k=="_UnhandledExpression_290939580" then
@@ -294,7 +301,7 @@ function startDDLC(splash)
         if U.ghost then G.p.seen_ghost_menu=1 unlock("special_ghost") sound("ghostmenu",0) else sound("t1",0) end
         if splash or U.ghost then
             U.page="splash"
-            U.splashText=SpecialStrings[G.p.playthrough==2 and math.random(4)==1 and math.random(28,39) or 40]
+            U.splashText=persistentText(G.p.playthrough==2 and math.random(4)==1 and math.random(28,39) or 40)
         end
     end
 end
@@ -332,6 +339,36 @@ local function inline(b,code,content)
     elseif b=="yuri_kill_3" then G.flags["have a nice weekend!"]=nil
     end
 end
+function refreshLine(capture)
+    local op=S.lineId and Script[S.b][S.lineId]
+    if not op or op[1]~=0 then return end
+    local who=op[2]
+    local name=who=="mc" and G.p.playername or who=="ny" and "Natsuki & Yuri" or who=="nf1" and "Girl 1" or who=="nf2" and "Girl 2" or who~="" and S.v[who.."_name"] or ""
+    if capture then
+        S.rawSpeaker=str(name)
+        S.fields={}
+    end
+    local raw=S.rawSpeaker or str(name)
+    S.speaker=who=="mc" and raw or storyTerm(raw)
+    S.line=interpolate(loc(op[4],op[10]),capture and S.fields or nil,not capture and S.fields or nil)
+end
+-- Preserve the values a line actually used. Late game flags, nicknames and
+-- generated text may have changed by the time the reader changes language.
+function refreshStoryLanguage()
+    if not S then return end
+    if S.state=="line" or S.state=="choice" and S.b==S.lineBlock then refreshLine() end
+    for _,c in ipairs(S.choices or {}) do
+        if c[3] then c[1]=interpolate(loc(c[3],c[4])) end
+    end
+    for _,h in ipairs(S.history) do
+        local op=h[3] and Script[h[3]] and Script[h[3]][h[4]]
+        if op and op[1]==0 then
+            if h[5] then h[1]=op[2]=="mc" and h[5] or storyTerm(h[5]) end
+            h[2]=h[7] and loc(h[7]) or interpolate(loc(op[4],op[10]),nil,h[6])
+        end
+    end
+    S.scroll=0
+end
 local function say(op)
     local who,variant=op[2],op[3]
     if who=="dc" then return end
@@ -339,14 +376,14 @@ local function say(op)
         local p=findLayer(cast[who])
         if p then p.variant=variant end
     end
-    S.speaker=who=="mc" and G.p.playername or who=="ny" and "Natsuki & Yuri" or who=="nf1" and "Girl 1" or who=="nf2" and "Girl 2" or who~="" and S.v[who.."_name"] or ""
-    S.speaker=str(S.speaker)
-    S.who=who S.line=interpolate(op[4])
+    S.who=who
     S.lineId=S.pc-1 S.autoNext=op[5]==1 S.cps=op[7] S.waits=op[8] S.indices=op[9]
+    S.lineBlock=S.b
+    refreshLine(true)
     S.window=true
     waitStory("line")
     if #S.history>=150 then table.remove(S.history,1) end
-    S.history[#S.history+1]={S.speaker,S.line}
+    S.history[#S.history+1]={S.speaker,S.line,S.b,S.lineId,S.rawSpeaker,S.fields}
     if S.saveNext then S.saveNext=nil saveSlot(37,true) end
 end
 function pump()
@@ -390,7 +427,7 @@ function pump()
         elseif t==28 then
             S.choices={}
             for _,p in ipairs(op[2]) do
-                if #p[3]==0 or truth(evalExpr(p[3])) then table.insert(S.choices,{interpolate(p[1]),p[2]}) end
+                if #p[3]==0 or truth(evalExpr(p[3])) then table.insert(S.choices,{interpolate(loc(p[1],p[4])),p[2],p[1],p[4]}) end
             end
             assert(#S.choices>0,"No options in "..b.." "..S.pc)
             waitStory("choice")
@@ -444,7 +481,8 @@ function poemWord(i)
     local g=S.game
     if G.p.playthrough==3 then return g.single and g.single[i] or "Monika" end
     if g.glitch and i==g.glitch then return g.noise end
-    return Words[g.list[(g.turn-1)*10+i]][1]
+    local id=g.list[(g.turn-1)*10+i]
+    return loc(Words[id][1],732+id)
 end
 function pickWord(i)
     local g=S.game local w=Words[g.list[(g.turn-1)*10+i]]

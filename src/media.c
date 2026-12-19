@@ -26,6 +26,14 @@ extern uint32_t frame;
 static uint32_t media_size;
 static SceUID imgfd=-1;
 extern unsigned char virtual_png[],virtual_png_end[];
+extern unsigned char locales_start[],locales_end[];
+static int l_locale_bytes(lua_State *L){
+    lua_Integer pos=luaL_checkinteger(L,1),len=luaL_checkinteger(L,2);
+    size_t size=locales_end-locales_start;
+    if(pos<0 || len<0 || pos>size || len>size-pos)return luaL_error(L,"Text range");
+    lua_pushlstring(L,(const char*)locales_start+pos,len);
+    return 1;
+}
 static unsigned char *read_range(SceUID fd,int off,int len) {
     if(fd<0 || len<1 || len>12000000 || off<8 || (uint64_t)off+len>media_size) return NULL;
     unsigned char *data=malloc(len);
@@ -53,8 +61,12 @@ static vita2d_texture *image(int off, int len){
         if(c->offset==off) { last=j;c->used=frame;return c->image; }
     }
     if(free_slot<0) return NULL;
-    const int embedded=(off==-1 && virtual_png_end-virtual_png==len);
-    unsigned char *data=embedded ? virtual_png:read_range(imgfd,off,len);
+    int embedded=(off==-1 && virtual_png_end-virtual_png==len);
+    unsigned char *data=NULL;
+    if(off<=-100 && len>0 && -(int64_t)off-100+len<=locales_end-locales_start){
+        data=locales_start+(-off-100);
+        embedded=1;
+    }else data=embedded ? virtual_png:read_range(imgfd,off,len);
     if(!data) return NULL;
     int w,h,n;
     unsigned char *pixels=stbi_load_from_memory(data,len,&w,&h,&n,4);
@@ -116,7 +128,8 @@ typedef struct {int serial,off,len,loop,start,end,repeat,fade;} Request;
 typedef struct {Request req; unsigned char *data; stb_vorbis *v; int pos,full; float gain,step;} Sound;
 static Request requests[CHANNELS];
 static volatile int positions[CHANNELS],playing[CHANNELS],musicvol=70,sfxvol=75,running;
-static volatile unsigned outputs;
+static volatile unsigned outputs,output_errors,audio_errors,active_buffers[CHANNELS],opened[CHANNELS],wraps[CHANNELS];
+static volatile int audio_status;
 static SceUID mutex=-1,thread=-1;
 static void sound_close(Sound *s){
     if(s->v) stb_vorbis_close(s->v);
@@ -125,8 +138,10 @@ static void sound_close(Sound *s){
 }
 static int audio_thread(SceSize size,void *arg){
     int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,NS*2,48000,SCE_AUDIO_OUT_MODE_STEREO);
-    if(port<0) return port;
+    if(port<0) {audio_status=port;audio_errors++;return port;}
     SceUID fd=sceIoOpen(MEDIA,SCE_O_RDONLY,0);
+    if(fd<0) {audio_status=fd;audio_errors++;sceAudioOutReleasePort(port);return fd;}
+    audio_status=1;
     Sound s[CHANNELS]={0};
     int buf[NS*2];short src[NS*2],dest[NS*4];
     int prev[2]={0};
@@ -149,9 +164,14 @@ static int audio_thread(SceSize size,void *arg){
                         if(a->v){
                             a->full=stb_vorbis_stream_length_in_samples(a->v);
                             if(a->req.end<=0 || a->req.end>a->full) a->req.end=a->full;
-                            if(r.start>0 && r.start<a->req.end && stb_vorbis_seek(a->v,r.start)) a->pos=r.start;
+                            opened[i]++;
+                            if(r.start>0 && r.start<a->req.end){
+                                if(stb_vorbis_seek(a->v,r.start)) a->pos=r.start;
+                                else audio_errors++;
+                            }
                         }
                     }
+                    if(r.off && !a->v) audio_errors++;
                 }
             }
             int fill=0;
@@ -160,28 +180,35 @@ static int audio_thread(SceSize size,void *arg){
                 if(a->req.end-a->pos<chunk) chunk=a->req.end-a->pos;
                 int got=chunk>0?stb_vorbis_get_samples_short_interleaved(a->v,2,src+fill*2,chunk*2):0;
                 if(got<=0){
-                    if(!a->req.loop || a->req.repeat>=a->req.end || !stb_vorbis_seek(a->v,a->req.repeat)){sound_close(a);break;}
+                    if(!a->req.loop){sound_close(a);break;}
+                    if(a->req.repeat>=a->req.end || !stb_vorbis_seek(a->v,a->req.repeat)){
+                        audio_errors++;sound_close(a);break;
+                    }
+                    wraps[i]++;
                     a->pos=a->req.repeat;
                 }else{fill+=got;a->pos+=got;}
             }
-            positions[i]=a->pos;playing[i]=a->v!=NULL;
             float vol=(i?sfxvol:musicvol)*.0085f;
+            int signal=0;
             for(int j=0;j<fill;j++){
                 if(a->step!=0){
                     a->gain+=a->step;
                     if(a->gain>=1) {a->gain=1;a->step=0;}
                     if(a->gain<=0) {a->gain=0;sound_close(a);break;}
                 }
-                buf[j*2]+=(int)(src[j*2]*vol*a->gain);
-                buf[j*2+1]+=(int)(src[j*2+1]*vol*a->gain);
+                int left=(int)(src[j*2]*vol*a->gain),right=(int)(src[j*2+1]*vol*a->gain);
+                signal|=left|right;
+                buf[j*2]+=left;buf[j*2+1]+=right;
             }
+            if(signal)active_buffers[i]++;
+            positions[i]=a->pos;playing[i]=a->v!=NULL;
         }
         for(int j=0;j<NS;j++) for(int c=0;c<2;c++) {
             int v=buf[2*j+c]; if(v>32767)v=32767; if(v< -32768)v=-32768;
             dest[j*4+c]=(short)((prev[c]+v)/2);
             dest[j*4+2+c]=(short)v; prev[c]=v;
         }
-        if(sceAudioOutOutput(port,dest)<0) sceKernelDelayThread(21000);else outputs++;
+        if(sceAudioOutOutput(port,dest)<0) {output_errors++;sceKernelDelayThread(21000);} else outputs++;
     }
     for(int i=0;i<CHANNELS;i++)sound_close(s+i);
     sceIoClose(fd);sceAudioOutReleasePort(port);return 0;
@@ -201,6 +228,9 @@ static int l_audio(lua_State *L){
 }
 void media_stats(void){
     tracef("MEDIA audio_buffers=%u music_sample=%d playing=%d textures=%u cache=%u misses=%u",outputs,positions[0],playing[0],loads,used_bytes,misses);
+    tracef("MIXER status=%d decoded=%u,%u,%u signal=%u,%u,%u loops=%u,%u,%u errors=%u output_errors=%u",
+        audio_status,opened[0],opened[1],opened[2],active_buffers[0],active_buffers[1],active_buffers[2],
+        wraps[0],wraps[1],wraps[2],audio_errors,output_errors);
 }
 int media_init(lua_State *L){
     imgfd=sceIoOpen(MEDIA,SCE_O_RDONLY,0);
@@ -211,12 +241,17 @@ int media_init(lua_State *L){
     lua_register(L,"blit",l_blit);lua_register(L,"rect",l_rect);lua_register(L,"voice",l_voice);
     lua_register(L,"mixvol",l_vol);lua_register(L,"audioState",l_audio);
     lua_register(L,"bitmapFont",l_font);lua_register(L,"typeset",l_typeset);
+    lua_register(L,"languageBytes",l_locale_bytes);
     mutex=sceKernelCreateMutex("DDLP voice",0,0,NULL);
     if(mutex>=0){
         running=1;
         thread=sceKernelCreateThread("DDLP audio",audio_thread,0x10000100-15,1024*1024,0,0,NULL);
-        if(thread>=0) sceKernelStartThread(thread,0,NULL);
+        if(thread>=0){
+            int rc=sceKernelStartThread(thread,0,NULL);
+            if(rc<0){audio_errors++;audio_status=rc;sceKernelDeleteThread(thread);thread=-1;}
+        }else {audio_errors++;audio_status=thread;}
     }
+    else {audio_errors++;audio_status=mutex;}
     tracef("BACKEND voice=%08X size=%u",thread,media_size);
     return 1;
 }

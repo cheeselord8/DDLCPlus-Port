@@ -1,5 +1,6 @@
 """Convert the owner's Unity story and desktop data to compact instructions for the native player."""
 from listing import *
+from textkeys import index as text_index,poem_keys
 import re, os
 from collections import Counter
 build=w/'game'
@@ -28,7 +29,7 @@ def params(ps):
 def shorten(b,t,x):
     if t==0:
         msg=clean(L[b][x['textID']])
-        return [0,x['label'],x['variant'],msg,x['skipWait'],x['command_type'],x['cps'],x['waitTimes'],x['waitIndices']]
+        return [0,x['label'],x['variant'],msg,x['skipWait'],x['command_type'],x['cps'],x['waitTimes'],x['waitIndices'],text_index[b,x['textID']]]
     if t==1:
         s=x['show']
         return [1,s['ImageName'],s['Variant'],s['TransformName'],s['As'],s['ZOrder'] if s['HasZOrder'] else -1,s['Behind'],s['Layer'],expr(s['StringCall']),s['AllowAutoFocus']]
@@ -57,7 +58,7 @@ def shorten(b,t,x):
     if t==20:return [20,expr(x['expression'])]
     if t==26:return [9,expr(x['Expr'])]
     if t==27:return [27,x['screen']]
-    if t==28:return [28,[[clean(L[b][p['textID']]),p['gotoLineTarget']+1,expr(p['compiledExpression'])] for p in x['entries']]]
+    if t==28:return [28,[[clean(L[b][p['textID']]),p['gotoLineTarget']+1,expr(p['compiledExpression']),text_index[b,p['textID']]] for p in x['entries']]]
     if t==29:return [29,x['window']['Mode']]
     if t==31:return [31,x['unlock']['UnlockName']]
     if t in (30,32):return [30]
@@ -156,11 +157,13 @@ if __name__=='__main__':
     blocks={b:[shorten(b,t,x) for t,x in lines(b)] for b in main}
     gallery,songs,mail,files=desktop()
     words=[[p['word'],p['sayouriFavour'],p['natsukiFavour'],p['yuriFavour']] for p in M['PoetryWords'][0]['poetryWords']]
+    assert [r[0] for r in words]==list(L['poetrywords'].values())
     aud={x['name']:tracks(x) for x in M['AudioDefines'][0]['audioValues']}
     im=images()
     from credits import staff
     misc=dict(OSData=system_data(),CreditRoll=staff(),Entries=entry,Images=im,Audio=aud,Poems=poems(),Words=words,Gallery=gallery,Songs=songs,Mail=mail,Files=files,Defaults=defaults(),Counted=[u['Name'] for u in M['UnlockInfo'] if not u['IgnoreInCompletion']],SpecialStrings=[clean(v) for v in L['persistent'].values()],Topics=[int(k[5:]) for k in B if re.fullmatch('ch30_[0-9]+',k)])
     with open(build/'script.lua','w',encoding='utf8') as f:
+        print('PoemTextKeys='+lua(poem_keys),file=f)
         for name,value in misc.items():print(name+'='+lua(value),file=f)
         print('if Tex then Tex["files/hidden"]={-1,'+str((build/'hidden.png').stat().st_size)+',456,386,0,0,456,386} end',file=f)
         print('Script={}',file=f)

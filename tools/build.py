@@ -45,7 +45,7 @@ def build():
         objs=list(pool.map(compile_one,files))
     if '--probe' in sys.argv:code=b'function tick() return true end\n'
     else:
-        scripts=['work/game/assets.lua','work/game/script.lua','src/state.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
+        scripts=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
         if qa:scripts+=['src/qa.lua']
         scripts+=['src/app.lua']
         code=b'\n'.join(Path(p).read_bytes() for p in scripts)
@@ -53,6 +53,8 @@ def build():
         LuaRuntime().compile(code)
     (out/'bundle.lua').write_bytes(code)
     (out/'embed.S').write_text('.section .rodata\n.balign 4\n.global game_start\n.global game_end\ngame_start:\n.incbin "'+out.as_posix()+'/bundle.lua"\ngame_end:\n.balign 4\n.global virtual_png\n.global virtual_png_end\nvirtual_png:\n.incbin "work/game/hidden.png"\nvirtual_png_end:\n')
+    with (out/'embed.S').open('a') as f:
+        f.write('.balign 4\n.global locales_start\n.global locales_end\nlocales_start:\n.incbin "work/game/locales.bin"\nlocales_end:\n')
     libs='m SceDisplay_stub SceGxm_stub SceIofilemgr_stub SceCtrl_stub SceTouch_stub SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub SceAudio_stub SceKernelThreadMgr_stub SceRtc_stub SceLibKernel_stub SceProcessmgr_stub'
     run('arm-vita-eabi-gcc','-Wl,-q,-z,nocopyreloc,--gc-sections',*objs,out/'embed.S',*sorted((vita/'shader/compiled').glob('*.o')),*['-l'+l for l in libs.split()],'-o',out/'game.elf')
     run('vita-elf-create',out/'game.elf',out/'game.velf')

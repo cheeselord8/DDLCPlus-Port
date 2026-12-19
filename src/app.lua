@@ -3,6 +3,7 @@ U={page="welcome",sel=1,start=T,hits={},since=T,repeatTime=0}
 function U:autoOff() self.auto=false self.skip=false self.fast=false self.hidden=false end
 math.randomseed(math.floor(T*100000)+(select(4,walltime()) or 0)*997)
 loadProfile()
+setLanguage(G.settings.language)
 initPersistent()
 volume()
 if G.accepted then

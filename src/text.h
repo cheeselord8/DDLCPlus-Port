@@ -7,7 +7,8 @@ typedef struct {
 } Glyph;
 typedef struct {
     int off,len,px;
-    Glyph g[512];
+    unsigned mask;
+    Glyph g[];
 } BitmapFont;
 
 /* Use the UTF-8 bytes themselves as the key. Unmapped glyphs use '?'. */
@@ -19,20 +20,26 @@ static uint32_t text_key(const unsigned char **pos,const unsigned char *end){
     return k;
 }
 static Glyph *glyph_find(BitmapFont *f,uint32_t k){
-    unsigned j=(k^(k>>13))&511;
-    while(f->g[j].key && f->g[j].key!=k) j=(j+1)&511;
+    unsigned j=(k^(k>>13))&f->mask;
+    while(f->g[j].key && f->g[j].key!=k) j=(j+1)&f->mask;
     return f->g+j;
 }
 static int l_font(lua_State *L){
     luaL_checktype(L,1,LUA_TTABLE);
-    BitmapFont *f=lua_newuserdatauv(L,sizeof(*f),0);
-    memset(f,0,sizeof(*f));
+    unsigned cap=512;
+    int expected=INT(7);
+    if(expected<0 || expected>8000)return luaL_error(L,"font character count");
+    while(cap<expected*2)cap*=2;
+    size_t bytes=sizeof(BitmapFont)+cap*sizeof(Glyph);
+    BitmapFont *f=lua_newuserdatauv(L,bytes,0);
+    memset(f,0,bytes);
+    f->mask=cap-1;
     f->off=INT(2);f->len=INT(3);f->px=INT(4);
     float tw=NUM(5),th=NUM(6);
     int n=0;
     lua_pushnil(L);
     while(lua_next(L,1)){
-        if(++n>440) return luaL_error(L,"font atlas overflow");
+        if(++n>=cap) return luaL_error(L,"font atlas overflow");
         size_t nb;
         const unsigned char *key=(const unsigned char *)lua_tolstring(L,-2,&nb);
         if(!key||!nb) return luaL_error(L,"invalid font key");

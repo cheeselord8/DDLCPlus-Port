@@ -10,6 +10,8 @@ class Host:
         self.lua=LuaRuntime(unpack_returned_tuples=True)
         self.g=self.lua.globals()
         self.media=(w/'media.bin').open('rb')
+        self.locale=(w/'game/locales.bin').open('rb')
+        self.g.languageBytes=self.language_bytes
         self.img=None
         self.t=123.456
         self.calls=0
@@ -26,15 +28,19 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
         self.g.Version='01.00-QA' if qa else '01.00'
         self.g.T=self.t
         if source:
-            names=['work/game/assets.lua','work/game/script.lua','src/state.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
+            names=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
             if qa:names+=['src/qa.lua']
             names+=['src/app.lua']
             self.lua.execute('\n'.join(Path(n).read_text(encoding='utf8') for n in names))
         else:
             self.lua.execute((w/('DDLPQ0001' if qa else 'DDLP00001')/'bundle.lua').read_text(encoding='utf8'))
+    def language_bytes(self,off,n):
+        self.locale.seek(off)
+        return self.locale.read(n)
     @functools.lru_cache(maxsize=85)
     def bitmap(self,off,n):
         if off==-1:return Image.open(w/'game/hidden.png').convert('RGBA')
+        if off<=-100:return Image.open(io.BytesIO(self.language_bytes(-off-100,n))).convert('RGBA')
         self.media.seek(off)
         return Image.open(io.BytesIO(self.media.read(n))).convert('RGBA')
     def color(self,c,a=255):

@@ -11,7 +11,7 @@ function readfile(k) return storage[k] end
 function walltime() return "12/18 19:45" end
 T=1000 U={page="title",sel=1}
 ''')
-for path in ['work/game/assets.lua','work/game/script.lua','src/state.lua','src/vm.lua']:
+for path in ['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua']:
     lua.execute(Path(path).read_text(encoding='utf8'),name=path)
 lua.execute('''
 function route(label,act,target,choice,seed)

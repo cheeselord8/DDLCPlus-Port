@@ -28,6 +28,7 @@ if bitmapFont then
 end
 function width(s,font,size)
     local f=Fonts[font or "ui"]
+    if needsExtraGlyphs(s,font) then size=size or f[1] f=Fonts["local"] end
     if f[3] then return typeset(f[3],s,size or f[1]) end
     local n=0
     for ch in chars(s) do local g=f[2][ch] or f[2]["?"] n=n+g[7] end
@@ -36,6 +37,17 @@ end
 function label(text,x,y,font,size,color,align,maxWidth,alpha)
     if not text or text=="" then return end
     font=font or "ui"
+    if font~="local" and needsExtraGlyphs(text,font) then
+        size=size or Fonts[font][1]
+        if font=="say" or font=="round" or font=="hot" then
+            local edge=font=="say" and 0x60344d or 0xab2668
+            label(text,x-1,y-1,"local",size,edge,align,maxWidth,alpha)
+            label(text,x+1,y-1,"local",size,edge,align,maxWidth,alpha)
+            label(text,x-1,y+1,"local",size,edge,align,maxWidth,alpha)
+            label(text,x+1,y+1,"local",size,edge,align,maxWidth,alpha)
+        end
+        font="local"
+    end
     local f=Fonts[font]
     if f[3] then
         return typeset(f[3],text,size or f[1],x,y,color or WHITE,align=="center" and .5 or align=="right" and 1 or 0,maxWidth or 0,alpha or 255)
@@ -59,6 +71,7 @@ function label(text,x,y,font,size,color,align,maxWidth,alpha)
 end
 local wrapped,keys,labelIndex={},{},0
 function wrap(text,font,size,limit)
+    if needsExtraGlyphs(text,font) then font="local" end
     local id=font.."|"..size.."|"..limit.."|"..text
     if wrapped[id] then return wrapped[id] end
     local r={}

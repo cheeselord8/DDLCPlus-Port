@@ -38,7 +38,7 @@ local function mailList()
     return items,unread
 end
 local function openReader(title,subtitle,body,from)
-    U.reader={title=title,sub=subtitle,body=body,from=from,sel=U.sel}
+    U.reader={title=from=="mail" and loc(title) or title,sub=subtitle,body=loc(body),from=from,sel=U.sel}
     page("reader")
 end
 local function startConsole(mode)
@@ -469,7 +469,7 @@ function drawDesktop()
         local list,unread=mailList()
         osWindow("Mail",unread.." unread","X  Read message")
         if #list==0 then label("Your inbox is empty.",480,249,"head",26,BLUE,"center") end
-        for i,id in ipairs(list) do local m=Mail[id] osRow(i,(not G.mail[id] and "•   " or "")..m[1],m[2],30,81+(i-1)*45,900,44,i==U.sel) end
+        for i,id in ipairs(list) do local m=Mail[id] osRow(i,(not G.mail[id] and "•   " or "")..loc(m[1]),m[2],30,81+(i-1)*45,900,44,i==U.sel) end
     elseif p=="reader" then
         local r=U.reader
         osWindow(r.title,r.sub,"Up / Down  Scroll      L / R  Page")

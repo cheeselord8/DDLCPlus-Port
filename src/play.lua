@@ -72,13 +72,13 @@ local function preCredits()
         for i,k in ipairs(lyricTimes) do
             local row=i<=3 and 1 or i<=6 and 2 or i-4
             local dy=90+row*49
-            local s=SpecialStrings[i+59]:gsub("^ ","")
+            local s=persistentText(i+59):gsub("^ ","")
             if i==2 or i==3 or i==5 or i==6 then s=" "..s end
             local begin=i<=3 and 1 or i<=6 and 4 or i
             local finish=i<=3 and 3 or i<=6 and 6 or i
             local x=480
             for j=begin,finish do
-                local len=width(SpecialStrings[j+59]:gsub("^ ",""),"m1",32)+(j>begin and width(" ","m1",32) or 0)
+                local len=width(persistentText(j+59):gsub("^ ",""),"m1",32)+(j>begin and width(" ","m1",32) or 0)
                 x=x+((j<i) and .5 or -.5)*len
             end
             if t>=k and t<49.95 then
@@ -97,7 +97,7 @@ local function preCredits()
         end
         for j,k in ipairs(spoken) do
             if t>=k and t<(spoken[j+1] or 41) then
-                local lines=wrap(SpecialStrings[j+538],"ui",25,805)
+                local lines=wrap(persistentText(j+538),"ui",25,805)
                 paragraph(lines,480,422-(#lines-1)*15,"ui",25,WHITE,815,30,4,0,"center")
             end
         end
@@ -215,12 +215,13 @@ function drawStage()
     end
 end
 local quick={"History","Skip","Auto","Save","Load","Settings","Menu"}
-local function lineRows()
-    if not U.layout or U.layout.key~=S.line then
+function dialogueRows(line)
+    if not U.layout or U.layout.key~=line then
         local size=22
-        local r=wrap(S.line,"say",size,746)
-        while #r>4 and size>16 do size=size-1 r=wrap(S.line,"say",size,746) end
-        U.layout={key=S.line,size=size,rows=r}
+        local r=wrap(line,"say",size,746)
+        while #r>4 and size>16 do size=size-1 r=wrap(line,"say",size,746) end
+        local lh=math.min(26,math.floor(106/#r))
+        U.layout={key=line,size=size,rows=r,lh=lh}
     end
     return U.layout
 end
@@ -235,13 +236,13 @@ local function drawText()
         img("gui/namebox",104,347,w,39)
         label(S.speaker,104+w/2,354,"round",24,WHITE,"center",w-12)
     end
-    local layout=lineRows()
+    local layout=dialogueRows(S.line)
     local left=math.floor(S.progress or 0)
     if left>=(utf8.len(S.line) or #S.line) then left=math.huge end
     local dark=S.v.style.say_dialogue=="edited"
     for i,r in ipairs(layout.rows) do
         if left<=0 then break end
-        label(left>=#r and r or utfcut(r,left),106,398+(i-1)*26,dark and "dark" or "say",layout.size,dark and (G.settings.contrast and 0xffc7e4 or 0) or WHITE,nil,750)
+        label(left>=#r and r or utfcut(r,left),106,398+(i-1)*layout.lh,dark and "dark" or "say",layout.size,dark and (G.settings.contrast and 0xffc7e4 or 0) or WHITE,nil,750)
         left=left-(utf8.len(r) or 0)-1
     end
     if S.progress>=(utf8.len(S.line) or 0) then
@@ -251,7 +252,7 @@ local function drawText()
         for i,v in ipairs(quick) do
             local active=(i==3 and U.auto) or (i==2 and U.skip)
             local x=230+(i-1)*83
-            label(v,x,512,"ui",17,active and WHITE or (monika or G.settings.contrast) and PALE or 0x763352,"center")
+            label(loc(v),x,512,"ui",17,active and WHITE or (monika or G.settings.contrast) and PALE or 0x763352,"center",78)
             hit("q"..i,x-41,498,82,45)
         end
     end
@@ -309,9 +310,11 @@ local function poemLayout()
         local font=({sayori="s1",yuri="y1",natsuki="n1",monika="m1"})[p[1]]
         local size=({sayori=26,yuri=29,natsuki=24,monika=27})[p[1]]
         if S.paper=="poem_y22" or S.paper=="poem_y23" then font="y2" size=25 end
-        local rows=wrap(p[3],font,size,544)
+        local ids=PoemTextKeys[S.paper]
+        if wideLanguage() then size=23 end
+        local rows=wrap(loc(p[3],ids[2]),font,size,544)
         local lh=math.floor(size*1.14) local count=math.floor(396/lh)
-        U.paper={key=S.paper,rows=rows,max=math.max(0,#rows-count),count=count,lh=lh,font=font,size=size,title=p[2]}
+        U.paper={key=S.paper,rows=rows,max=math.max(0,#rows-count),count=count,lh=lh,font=font,size=size,title=loc(p[2],ids[1])}
     end
     return U.paper
 end

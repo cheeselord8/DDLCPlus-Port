@@ -62,7 +62,7 @@ function activeSlot(i)
 end
 function saveSlot(i,silent)
     if not S or not S.state then return false end
-    local summary={side=S.side or false,cycle=G.cycle,block=S.b,pc=S.pc,chapter=S.v.chapter or 0,act=G.p.playthrough,name=G.p.playername,stamp=walltime(),snippet=S.line or "",bg=S.bg}
+    local summary={side=S.side or false,cycle=G.cycle,block=S.b,pc=S.pc,chapter=S.v.chapter or 0,act=G.p.playthrough,name=G.p.playername,stamp=walltime(),language=G.settings.language or 1,bg=S.bg}
     local data=encode({meta=summary,story=S})
     if not writefile("slot"..i,data) then toast("Save failed") return false end
     G.slots[i]=summary
@@ -99,6 +99,8 @@ function loadSlot(i)
     end
     S.v.style.normal="normal" S.v.style.edited="edited" S.v.style.default_monika="default_monika"
     S.started=T S.fx=0 S.shake=0 S.slide=0 S.time=T S.ready=nil S.rigGrace=nil
+    if (tmp.meta.language or 1)~=(G.settings.language or 1) then refreshStoryLanguage()
+    elseif S.state=="line" and refreshLine then refreshLine() end
     if S.game then S.game.start=T S.game.bounce=0 S.game.last=0 end
     for _,a in ipairs(S.layers) do a.since=T-1 end
     U.auto=false U.hidden=false U.skip=false U.page="story" U.sel=1 U.resume=true
