@@ -81,4 +81,49 @@ for _,reduced in ipairs({true,false}) do
     end
 end
 ''')
+# Check the actual paper behind each text, including both uses of the stained PNG.
+run('''
+local drawImage=img
+function img(name,x,y,w,h,...)
+    if S and S.state=="paper" and x==166 and y==2 and w==628 and h==540 then paperDraw=name end
+    return drawImage(name,x,y,w,h,...)
+end
+''')
+def verify_sheet(expected):
+    g.paperDraw=None
+    h.tick(dt=.65)
+    assert g.S.state=='paper' and g.paperDraw==expected,(g.S.paper,g.S.paperBg,g.paperDraw,expected)
+    tex=g.Tex[expected]
+    assert h.bitmap(tex[1],tex[2]).getchannel('A').getextrema()==(255,255)
+    assert tex[5]==tex[6]==0 and tex[3]==tex[7] and tex[4]==tex[8]
+for label,pc,act,paper,sheet in [
+    ('ch22_y_end',4,2,'poem_y22','bg/poem_y1'),
+    ('ch23_y_end',2,2,'poem_y23','bg/poem_y2'),
+    ('sm4',54,4,'poem_pm1','bg/poem_pm1'),
+    ('sm4',106,4,'poem_ps3','bg/poem_pm1'),
+]:
+    scene(label,pc-1,act,label=='sm4')
+    assert g.S.paper==paper
+    verify_sheet(sheet)
+    if label=='sm4':
+        g.S.bg="bg club_day"
+        show('trust-'+paper)
+for malformed in [None,False,23,'bad','bg/poem_unknown.png','bg/poem-glitch2','bg/poem_pm1.png.bak']:
+    g.S.paperBg=malformed
+    verify_sheet('bg/poem')
+g.S.paperBg='bg/poem_pm1.PNG'
+verify_sheet('bg/poem_pm1')
+run('Tex["bg/poem_pm1"]=nil')
+verify_sheet('bg/poem')
+run('''
+Tex["bg/poem"]=nil
+local fill=rect
+function rect(x,y,w,h,c,a)
+    if x==166 and y==2 and w==628 and h==540 then blankSheet=(c==0xfffcf8 and a==255) end
+    fill(x,y,w,h,c,a)
+end
+''')
+h.tick()
+assert g.blankSheet
+print('PASS Trust and Act 2 script paper, opacity and missing/malformed paper fallbacks')
 print('PASS stage draws',g.hitCount())

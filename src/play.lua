@@ -266,10 +266,12 @@ local function drawPaper()
     local l=poemLayout()
     if not l then return end
     box(0,0,W,H,0x1e1323,148)
-    local bg="bg/poem"
-    if type(S.paperBg)=="string" and S.paperBg:find("^bg/poem") then bg=S.paperBg:gsub("%.jpg$","") end
-    if S.paper=="poem_pm1" then bg="bg/poem_pm1" end
-    img(bg,166,2,628,540)
+    -- Two different Trust poems use the same stained sheet. The script names
+    -- PNG and JPEG files, while the texture table uses extensionless keys.
+    local sheet=type(S.paperBg)=="string" and S.paperBg:lower():gsub("%.png$",""):gsub("%.jpe?g$","")
+    if sheet~="bg/poem_pm1" and sheet~="bg/poem_y1" and sheet~="bg/poem_y2" then sheet="bg/poem" end
+    if not Tex[sheet] then sheet="bg/poem" end
+    if Tex[sheet] then img(sheet,166,2,628,540) else box(166,2,628,540,0xfffcf8) end
     local color=0x291e22
     label(l.title,202,25,l.font,l.size+5,color,nil,539)
     paragraph(l.rows,202,75,l.font,l.size,color,544,l.lh,l.count,S.scroll)
