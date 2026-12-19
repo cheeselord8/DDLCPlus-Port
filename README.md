@@ -5,7 +5,9 @@
 # DDLC Plus! for PlayStation Vita
 
 ◦This port is unofficial homebrew project and is not affiliated with Team Salvato. Please support the official game. You can get Doki Doki Literature Club Plus at: https://ddlc.plus/
-◦Second bubble, DDLC Plus QA (DDLPQ0001) is a test place that has its own separate saves, a test label in the corner and chapter shortcuts, so skip it if you don't want spoilers.*
+
+◦Second bubble, DDLC Plus QA (DDLPQ0001) is a test place that has its own separate saves, a test label in the corner and chapter shortcuts, so skip it if you don't want spoilers.
+
 ◦To get to the fake Plus desktop choose Exit DDLC or press Circle on the title screen. In the middle of a story, press Start and then choose Exit DDLC.
 
 
