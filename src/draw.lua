@@ -8,12 +8,26 @@ function box(x,y,w,h,c,a) rect(round(x),round(y),round(w),round(h),c or WHITE,a 
 function border(x,y,w,h,c,b)
     b=b or 2 box(x,y,w,b,c) box(x,y+h-b,w,b,c) box(x,y,b,h,c) box(x+w-b,y,b,h,c)
 end
+-- Transforms are applied to the art only. Dialogue, choices and touch targets
+-- keep their physical Vita coordinates even in a moving scene.
+local cam
+function artCamera(zoom,dx,dy,pivot,angle)
+    if not zoom then cam=nil return end
+    cam={z=zoom,x=480+(dx or 0),y=272+(dy or 0)+(.5-(pivot or .5))*540*(zoom-1),
+         s=math.sin(angle or 0),c=math.cos(angle or 0),r=angle or 0}
+end
 function img(name,x,y,w,h,a,c)
     local p=Tex[name]
     if not p then return false end
     w=w or p[3] h=h or p[4]
     local sx,sy=w/p[3],h/p[4]
-    blit(p[1],p[2],round(x+p[5]*sx),round(y+p[6]*sy),round(p[7]*sx),round(p[8]*sy),c or WHITE,a or 255)
+    x=x+p[5]*sx y=y+p[6]*sy w=p[7]*sx h=p[8]*sy
+    if cam then
+        local dx=(x+w*.5-480)*cam.z local dy=(y+h*.5-272)*cam.z
+        w=w*cam.z h=h*cam.z
+        x=cam.x+dx*cam.c-dy*cam.s-w*.5 y=cam.y+dx*cam.s+dy*cam.c-h*.5
+    end
+    blit(p[1],p[2],round(x),round(y),round(w),round(h),c or WHITE,a or 255,0,0,0,0,cam and cam.r or 0)
     return true
 end
 function cover(name,alpha)
@@ -72,13 +86,15 @@ end
 local wrapped,keys,labelIndex={},{},0
 function wrap(text,font,size,limit)
     if needsExtraGlyphs(text,font) then font="local" end
-    local id=font.."|"..size.."|"..limit.."|"..text
+    local id=(G.settings.language or 1).."|"..font.."|"..size.."|"..limit.."|"..text
     if wrapped[id] then return wrapped[id] end
     local r={}
     for row in (text.."\n"):gmatch("(.-)\n") do
         local s,len="",0
         local space=width(" ",font,size)
-        for word in row:gmatch("%S+") do
+        -- Whitespace classes depend on the CRT locale. In some locales
+        -- byte A0 is a space even inside a perfectly valid UTF-8 character.
+        for word in row:gmatch("[^ \t\r\n\v\f]+") do
             local wordsize=width(word,font,size)
             if len+wordsize+(len>0 and space or 0)>limit and len>0 then
                 r[#r+1]=s s="" len=0
@@ -87,7 +103,13 @@ function wrap(text,font,size,limit)
             if wordsize>limit then
                 for c in chars(word) do
                     local d=width(c,font,size)
-                    if len+d>limit then r[#r+1]=s len=0 s="" end
+                    if len+d>limit then
+                        local tail=utf8.offset(s,-1)
+                        local last=tail and s:sub(tail)
+                        if tail and tail>1 and (("、。！？：；，」』）】…"):find(c,1,true) or ("「『（【"):find(last,1,true)) then
+                            r[#r+1]=s:sub(1,tail-1) s=last len=width(last,font,size)
+                        else r[#r+1]=s len=0 s="" end
+                    end
                     s=s..c len=len+d
                 end
             else s=s..word len=len+wordsize end
@@ -115,6 +137,7 @@ function target(x,y)
     end
 end
 function page(name,sel)
+    if U.page=="story" and S and name~="story" then S.pausedAt=T end
     U.page=name U.sel=sel or 1 U.offset=0 U.hits={} U.since=T
     U:autoOff()
     log("SCREEN "..name.." "..U.sel)
@@ -159,7 +182,7 @@ end
 function osWindow(title,sub,hint)
     box(0,0,W,H,ICE) box(0,0,W,65,NAVY)
     box(0,65,W,3,PINK)
-    label(title,27,17,"head",30,WHITE,nil,550)
+    label(title,27,17,"head",30,WHITE,nil,math.min(550,883-math.min(414,width(sub,"ui",19))))
     label(sub,934,23,"ui",19,0xd1d8ed,"right",414)
     box(0,501,W,43,NAVY)
     label(hint,25,512,"ui",18,WHITE,nil,811)

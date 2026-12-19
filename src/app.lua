@@ -48,13 +48,17 @@ function tick(t,delta,new,held,x,y,touch)
         menuInput(k)
     end
     if U.page=="story" then pump() end
+    local hold=S and S.pausedAt and (S.credits or S.state=="delay" or S.state=="still") and true or false
+    if audioHold and U.hold~=hold then U.hold=hold audioHold(hold) end
     U.hits={}
     if U.page=="story" then drawStory() else drawMenu() end
     if drawQA then drawQA() end
     drawInfo()
-    if new~=0 or touch or U.last~=U.page or (S and (S.state~=U.lastState or (S.pc~=U.lastPc or S.b~=U.lastBlock) and not S.b:find('yuri_kill_2'))) then
+    local drag=U.drag and "drawing" or "idle"
+    if U.lastDrag~=drag or new~=0 or touch or U.last~=U.page or (S and (S.state~=U.lastState or (S.pc~=U.lastPc or S.b~=U.lastBlock) and not S.b:find('yuri_kill_2'))) then
+        U.lastDrag=drag
         U.last=U.page U.lastState=S and S.state U.lastPc=S and S.pc U.lastBlock=S and S.b
-        log("STATE "..U.page.." sel="..U.sel.." "..(S and (S.b..":"..S.pc.." "..tostring(S.state).." "..(S.game and S.game.turn or "")) or "").." act="..str(G.p.playthrough)..(U.dialog and " confirm" or ""))
+        log("STATE "..U.page.." sel="..U.sel.." "..(S and (S.b..":"..S.pc.." "..tostring(S.state).." "..(S.game and S.game.turn or "")) or "").." act="..str(G.p.playthrough)..(U.dialog and " confirm" or "")..(U.page=="desktop" and " "..drag.." boxes="..(G.boxes or 0) or ""))
     end
     if G.dirty and T>(U.lastPersist or 0)+3 then G.dirty=false U.lastPersist=T persist() end
     return U.exit or false

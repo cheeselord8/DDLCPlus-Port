@@ -26,13 +26,39 @@ def expr(x):
     return a
 def params(ps):
     return [[p['name'],expr(p['expression'])] for p in ps]
+def fade_program(name):
+    """Linear opacity tracks, including the individual Plus illustration layers."""
+    if not name or name not in B or name in ('cgfade','vignetteflicker'):return []
+    frames=[]
+    for t,x in lines(name):
+        if t==30:continue
+        if t==20:
+            dur=x['PauseData']
+            if dur=='t':frames.append([-1,-1,0])
+            elif re.fullmatch(r'[0-9.]+',dur):frames.append([float(dur),-1,0])
+            else:return []
+        elif t in (18,19):
+            cmd=x['TransformCommand']
+            if cmd.startswith('additive '):continue
+            match=re.fullmatch(r'(?:(linear|ease|easeout|easein) ([0-9.]+) )?alpha ([0-9.]+)',cmd)
+            if not match:return []
+            frames.append([float(match[2] or 0),float(match[3]),{'easein':1,'easeout':2,'ease':3}.get(match[1],0)])
+        else:return []
+    return frames
 def shorten(b,t,x):
     if t==0:
         msg=clean(L[b][x['textID']])
         return [0,x['label'],x['variant'],msg,x['skipWait'],x['command_type'],x['cps'],x['waitTimes'],x['waitIndices'],text_index[b,x['textID']]]
     if t==1:
         s=x['show']
-        return [1,s['ImageName'],s['Variant'],s['TransformName'],s['As'],s['ZOrder'] if s['HasZOrder'] else -1,s['Behind'],s['Layer'],expr(s['StringCall']),s['AllowAutoFocus']]
+        tr=s['TransformName']
+        op=[1,s['ImageName'],s['Variant'],tr,s['As'],s['ZOrder'] if s['HasZOrder'] else -1,s['Behind'],s['Layer'],expr(s['StringCall']),s['AllowAutoFocus']]
+        ps=s['TransformCallParameters']
+        assert len(ps)<=1
+        track=fade_program(tr)
+        if ps or track:op.append(expr(ps[0]['expression']) if ps else [])
+        if track:op.append(track)
+        return op
     if t==2:return [2,x['hide']['Name']]
     if t==3:return [3,x['scene']['Image'],x['scene']['Layer']]
     if t==4:return [4,x['WithData']]
@@ -102,6 +128,14 @@ def images():
     for name in B:
         if not B[name]['isMainLabel']:resolve(name)
     return cache
+def awards():
+    rows=[]
+    for x in M['UnlockInfo']:
+        p=x['PlatformIds']
+        if not (p['Steam'] or p['PS4']>0):continue
+        title=x['DisplayName'] or 'Perfect! '+x['Name'].split('_')[-1].title()
+        rows.append((p['PS4'] if p['PS4']>0 else 99,x['Name'],title))
+    return [[key,title] for _,key,title in sorted(rows)]
 def tracks(a):
     def val(k):return (a[k]['constantFloats'] or [0])[0]
     return [a['simpleAssetName'].lower(),val('fromexpr'),val('toexpr'),val('loopexpr')]
@@ -161,7 +195,7 @@ if __name__=='__main__':
     aud={x['name']:tracks(x) for x in M['AudioDefines'][0]['audioValues']}
     im=images()
     from credits import staff
-    misc=dict(OSData=system_data(),CreditRoll=staff(),Entries=entry,Images=im,Audio=aud,Poems=poems(),Words=words,Gallery=gallery,Songs=songs,Mail=mail,Files=files,Defaults=defaults(),Counted=[u['Name'] for u in M['UnlockInfo'] if not u['IgnoreInCompletion']],SpecialStrings=[clean(v) for v in L['persistent'].values()],Topics=[int(k[5:]) for k in B if re.fullmatch('ch30_[0-9]+',k)])
+    misc=dict(Awards=awards(),OSData=system_data(),CreditRoll=staff(),Entries=entry,Images=im,Audio=aud,Poems=poems(),Words=words,Gallery=gallery,Songs=songs,Mail=mail,Files=files,Defaults=defaults(),Counted=[u['Name'] for u in M['UnlockInfo'] if not u['IgnoreInCompletion']],SpecialStrings=[clean(v) for v in L['persistent'].values()],Topics=[int(k[5:]) for k in B if re.fullmatch('ch30_[0-9]+',k)])
     with open(build/'script.lua','w',encoding='utf8') as f:
         print('PoemTextKeys='+lua(poem_keys),file=f)
         for name,value in misc.items():print(name+'='+lua(value),file=f)

@@ -13,6 +13,12 @@ local settings={
     {"Touchscreen","touch"},
     {"Story language","language"}
 }
+local extras={
+    {"Skip after choices","afterChoice","Continue a running skip after picking a dialogue option."},
+    {"Skip opening splash","shortIntro","Go straight to the DDLC title after opening it."},
+    {"Recording mode","recording","Use the story variant for recording or streaming. Nothing is recorded."},
+    {"Desktop nickname","nickname","Optional second name for the story. The port never reads your system account."}
+}
 local function backMenu()
     if U.origin=="pause" then page("pause",U.originSel)
     elseif U.origin=="desktop" then page("desktop",7)
@@ -24,17 +30,23 @@ end
 local function newGame()
     chooseSpecialPoems()
     if G.p.playthrough==1 or G.p.playthrough==2 then unlock("act_2") end
-    if G.p.playthrough==0 then U.text="" page("name")
+    if G.p.playthrough==0 then U.nickname=nil U.text="" page("name")
     else persist() beginStory("start",false) end
 end
 local function finishName()
+    if U.nickname then
+        G.settings.nickname=U.text:gsub("^%s+",""):gsub("%s+$","")
+        U.nickname=nil persist() page("options",4) return
+    end
     if not U.text:match("%S") then toast("Enter a name first.") return end
     G.p.playername=U.text:gsub("^%s+",""):gsub("%s+$","")
     persist() beginStory("start",false)
 end
 local function nameInput(k)
     if k.back or k.sq then
-        if #U.text>0 then U.text=U.text:sub(1,-2) else page("title") end
+        if #U.text>0 then U.text=U.text:sub(1,-2)
+        elseif U.nickname then U.nickname=nil page("options",4)
+        else page("title") end
         return
     end
     if k.start or k.tap=="done" then finishName() return end
@@ -59,10 +71,12 @@ function pauseGame()
     persist()
 end
 function backStory()
-    page("story") S.time=T U.resume=true
+    moveStoryClock(S.pausedAt)
+    page("story") U.resume=true
 end
 local function settingInput(k)
     if k.back then persist() backMenu() return end
+    if k.r or k.l or k.tap=="more" then U.settingSel=U.sel page("options") return end
     move(k,#settings)
     local s=settings[U.sel]
     if k.ok or k.left or k.right then
@@ -135,6 +149,14 @@ function menuInput(k)
         if k.back or k.ok or k.touch then desktop(3) end
     elseif p=="name" then nameInput(k)
     elseif p=="settings" then settingInput(k)
+    elseif p=="options" then
+        if k.back or k.r or k.l or k.tap=="more" then persist() page("settings",U.settingSel) return end
+        move(k,#extras)
+        if k.ok or k.left or k.right then
+            local key=extras[U.sel][2]
+            if key=="nickname" then U.nickname=true U.text=G.settings.nickname or "" page("name")
+            else G.settings[key]=not G.settings[key] end
+        end
     elseif p=="languages" then
         if k.back then page("settings",#settings) return end
         move(k,#Languages,2)
@@ -199,7 +221,7 @@ local function titleArt()
     label("DDLC Plus!   "..Version,26,509,"ui",16,0x925574,nil,166)
 end
 local function drawName()
-    panel("Please enter your name","X  Add letter     Square  Erase     L / R  Case     Start  Confirm")
+    panel(U.nickname and "Desktop nickname" or "Please enter your name","X  Add letter     Square  Erase     L / R  Case     Start  Confirm")
     box(147,105,459,57,WHITE) border(147,105,459,57,PINK,3)
     label(U.text..(math.floor(T*2)%2==0 and "_" or ""),165,119,"dark",28,INK)
     button("erase","Erase",615,105,117,57,false)
@@ -215,13 +237,16 @@ local function drawName()
     end
 end
 local function drawSettings()
-    panel("Settings","Up / Down  Select     Left / Right  Adjust     X  Toggle")
+    panel(loc("Settings"),"Up / Down  Select     Left / Right  Adjust     X  Toggle")
+    label("R   More settings  >",875,50,"head",20,ROSE,"right")
+    hit("more",613,24,306,63)
+    local ids={17,18,20,19,46,84,0,0,0,336}
     for i,a in ipairs(settings) do
         local y=98+(i-1)*36
         local value=G.settings[a[2]]
         local on=i==U.sel
         if on then box(52,y,851,35,0xffc7e4) box(52,y,5,35,ROSE) end
-        label(a[1],73,y+7,"ui",21,INK)
+        label(languageActive() and ids[i]>0 and persistentText(ids[i]) or a[1],73,y+7,"ui",21,INK,nil,377)
         if a[2]=="language" then
             local lang=Languages[value or 1]
             label(lang[2].."   >",865,y+6,"head",20,ROSE,"right",414)
@@ -230,8 +255,22 @@ local function drawSettings()
             local w=(value-a[3])/(a[4]-a[3])*281
             box(471,y+16,w,6,ROSE) box(464+w,y+8,15,22,ROSE)
             label(value==105 and "Instant" or str(value)..(i==2 and " s" or i>2 and "%" or ""),865,y+7,"ui",21,INK,"right")
-        else label(value and "On" or "Off",865,y+7,"head",20,value and ROSE or INK,"right") end
+        else label(loc(value and "On" or "Off"),865,y+7,"head",20,value and ROSE or INK,"right",268) end
         hit(i,52,y,851,36)
+    end
+end
+local function drawOptions()
+    panel("More settings","Up / Down  Select     X  Change     L / R  Settings")
+    label("<  L   Settings",875,50,"head",20,ROSE,"right")
+    hit("more",650,24,269,63)
+    for i,a in ipairs(extras) do
+        local y=102+(i-1)*90 local value=G.settings[a[2]]
+        if i==U.sel then box(52,y,851,79,0xffd5eb) box(52,y,5,79,ROSE) end
+        label(a[1],73,y+9,"head",22,INK)
+        local text=a[2]=="nickname" and (value and value~="" and value or "Unset") or loc(value and "On" or "Off")
+        label(text,869,y+10,"head",20,ROSE,"right",410)
+        label(a[3],73,y+43,"ui",18,INK,nil,804)
+        hit(i,52,y,851,81)
     end
 end
 local function drawSlots()
@@ -284,6 +323,7 @@ function drawMenu()
         if T-U.early>12 then label("Now everyone can be happy.",480,248,"mono",20,WHITE,"center") end
     elseif p=="name" then drawName()
     elseif p=="settings" then drawSettings()
+    elseif p=="options" then drawOptions()
     elseif p=="languages" then
         panel("Story language","X  Apply     Dialogue, poems and desktop text    /    Vita controls in English")
         for i,lang in ipairs(Languages) do

@@ -5,7 +5,9 @@ local qaList={
     "Final message","Unlock Plus extras","Reset QA profile","Act 2 choices","Act 4",
     "Credits","Side Story unlock","End of Trust, part 1","Long poem","Special poem timer",
     "End of Act 1","Rigged menu","Weekend","Monika conversation","End of Equals",
-    "Virtual desktop files","Corrupt poem word","Act 3 transition","Clear all ending","Early deletion"
+    "Virtual desktop files","Corrupt poem word","Act 3 transition","Clear all ending","Early deletion",
+    "Scene close-up","Respect expressions","Act 1 virtual image","Act 2 first file","Act 2 second file",
+    "Scripted traceback","Recording mode check","Rare title screen","Layered scene","Poetry from first word"
 }
 local function prepare(b,pc,act)
     G.p.playername="Player" G.p.playthrough=act or 0 G.p.autoload=""
@@ -23,10 +25,10 @@ local function runQA(i)
     U.aid=i~=1
     if i==1 then page(U.qaFrom,1)
     elseif i==2 then prepare("ch0_main",129)
-    elseif i==3 or i==8 or i==9 then
+    elseif i==3 or i==8 or i==9 or i==40 then
         prepare("poem",0,i==8 and 2 or i==9 and 3 or 0)
         S.v.chapter=i==8 and 2 or 0
-        S.stack={{"start",i==3 and 50 or 94,{}}}
+        S.stack={{"start",(i==3 or i==40) and 50 or 94,{}}}
         if i==9 then S.stack={{"ch30_main2",63,{}}} G.chars={monika=true} G.allowM=true end
         if i==8 then G.chars={monika=true,natsuki=true,yuri=true} end
     elseif i==4 then prepare("poemresponse_start",0) S.stack={{"start",53,{}}}
@@ -90,6 +92,22 @@ local function runQA(i)
         S=nil G.p.autoload="" G.p.playthrough=0 G.p.playername=""
         G.chars={sayori=true,yuri=true,natsuki=true,monika=true}
         G.allowM=true G.allowS=false desktop(3)
+    elseif i==31 then prepare("sayori_exclusive_1",87)
+    elseif i==32 then beginStory("nm4",true) S.pc=224
+    elseif i==33 then G.flags["hxppy thxughts.png"]=nil prepare("start",65)
+    elseif i==34 then G.flags["CAN YOU HEAR ME.txt"]=nil prepare("start",81,2)
+    elseif i==35 then prepare("start",87,2)
+    elseif i==36 then G.flags["traceback.txt"]=nil prepare("ch5_main",213,1)
+    elseif i==37 then
+        prepare("ch30_postpoem",10,3) G.p.tried_skip=0
+        G.chars={monika=true} G.allowM=true G.p.autoload="ch30_autoload"
+        S.v.config.allow_skipping=1 S.v.style.say_dialogue="default_monika"
+        pump() S.pc=51
+    elseif i==38 then
+        G.p.playthrough=2 G.p.autoload="" startDDLC()
+        U.start=T U.ghost=true U.page="splash" G.p.seen_ghost_menu=1
+        unlock("special_ghost") sound("ghostmenu",0)
+    elseif i==39 then prepare("ch22_end",204,2)
     end
     if S then pump() end
 end

@@ -28,6 +28,8 @@ function inspect(locale)
                 verify(msg,"say")
                 local layout=dialogueRows(msg)
                 local lines=layout.rows
+                for _,line in ipairs(lines) do assert(utf8.len(line),b) end
+                assert(table.concat(lines):gsub("[ \\r\\n\\t]","")==msg:gsub("[ \\r\\n\\t]",""),b)
                 if #lines>5 or layout.lh<layout.size then
                     if overlong<2 then print("Long",Languages[locale][1],b,#lines,#msg) end
                     overlong=overlong+1
@@ -53,6 +55,7 @@ function inspect(locale)
         local s=loc(poem[3],indexes[2])
         verify(s,"pen")
         assert(utf8.len(s) and #s>0)
+        for _,line in ipairs(wrap(s,"pen",23,544)) do assert(utf8.len(line),key) end
     end
     local chars={}
     for k in pairs(unknown) do chars[#chars+1]=k end

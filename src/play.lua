@@ -1,68 +1,4 @@
-local centers={["11"]=480,["21"]=300,["22"]=660,["31"]=180,["32"]=480,["33"]=780,["41"]=150,["42"]=370,["43"]=590,["44"]=810}
 local isChar={sayori=true,natsuki=true,yuri=true,monika=true,nf1=true,nf2=true,stab_censor=true}
-local function cx(tr) return centers[tr:match("(%d%d)$") or ""] or 480 end
-local function actor(p)
-    local tr=p.tr
-    local name=p.name
-    local v=p.variant~="" and p.variant or "1"
-    if name=="yuri" and v=="oneeye" then v="oneeye_base" end
-    if name=="yuri" and v=="stab_6" then v="stab_6_base" end
-    local list=Images[name.." "..v] or Images[name.." 1a"] or Images[name.." 1"]
-    if not list then return end
-    local t=clamp((T-p.since)*4,0,1)
-    local f=tr:sub(1,1)
-    if f=="i" or U.fast then t=1 end
-    local step=1-(1-t)^3
-    local x=cx(tr)
-    local scale=f=="f" and 1.05 or 1
-    local y=f=="s" and 574 or 558
-    if f=="h" then y=y-22*math.sin(math.pi*t) end
-    if f=="d" then y=y+24 end
-    if f=="l" then x=x-(1-step)*520 elseif f=="r" then x=x+(1-step)*520
-    elseif p.prev then x=x*step+cx(p.prev)*(1-step) end
-    if p.prev and p.prev:sub(1,1)=="f" then scale=scale*step+1.05*(1-step)
-    else scale=1+(scale-1)*step end
-    local size=576*scale
-    local opacity=p.prev and 255 or step*255
-    for _,a in ipairs(list) do
-        img(a[1],x-size*.5+a[2]*size/960,y-size+a[3]*size/960,size,size,opacity)
-    end
-    if name=="yuri" and p.variant=="oneeye" then img("yuri/eyesfull",x-size*.5,y-size,size,size) end
-end
-local function sceneImage(key,alpha,tm)
-    if key=="black" or key=="white" or key=="darkred" then box(0,0,W,H,key=="black" and 0 or key=="white" and WHITE or 0x640018,alpha) return end
-    if key=="music_room" then key="bg pmusicroom" end
-    if key=="n_cg1b" then key="n_cg1bimg" end
-    if key=="bsod" then cover("bg/bsod") return end
-    if key=="end" then box(0,0,W,H,0) label("END",480,234,"mono",51,WHITE,"center") return end
-    if key=="noise" then cover("bg/noise"..(math.floor(T*10)%4+1),G.settings.censor and 12 or 68) return end
-    if key=="y_kill" then
-        local n=G.p.yuri_kill or 0
-        local day=n<480 and 1 or n<960 and 2 or 3
-        local light=({"a","b","c"})[1+(n//160)%3]
-        cover("cg/y_kill/yk"..day..light) return
-    end
-    if key=="poem_special5" and T-S.time>8 then key="poem_special5b" end
-    if key=="poem_special5b" then cover("poem_special/poem_special5b") return end
-    local images=Images[key] or Images[key:gsub(" ","_")] or Images[key:gsub("_zoom$","")]
-    if not images then return end
-    for _,a in ipairs(images) do
-        local n=a[1] local p=Tex[n]
-        if p then
-            local r=p[3]/p[4]
-            if key:match("highlight") then alpha=135+70*math.sin(T*2) end
-            if math.abs(r-960/540)<.04 then
-                local s=key:find("_zoom") and math.min(1.15,1+(tm or 0)*.018) or 1
-                img(n,480-480*s,272-270*s,960*s,540*s,alpha)
-            elseif r<.55 and key:find("s_kill") then
-                img(n,410,2,p[3],p[4],alpha)
-            else
-                local h=math.min(544,p[4]) local w=h*r
-                img(n,480-w/2,272-h/2,w,h,alpha)
-            end
-        end
-    end
-end
 local spoken={9.35,12.75,14.95,21.55,26.05,28.45,31.45,35.45}
 local lyricTimes={10.30,11.4,13.7,19.3,20.55,22.9,27.9,32.3,36.8,41.2,42.7}
 local function preCredits()
@@ -188,30 +124,35 @@ end
 function drawStage()
     box(0,0,W,H,0)
     if S.credits and (S.b=="credits" or S.b=="credits2" or S.b:find("^pluscredits")) then credits() return end
-    sceneImage(S.bg)
+    stageCamera()
+    sceneImage(S.bg,255,T-(S.bgSince or S.time or T))
     for _,p in ipairs(S.layers) do
         local name=p.name local elapsed=T-p.since
-        if isChar[name] then actor(p)
-        elseif name=="console_bg" then box(15,4,577,175,0x111217,232)
-        elseif p.content and name:find("^console") then
-            paragraph(p.content,29,25,"mono",14,WHITE,553,18,8)
-        elseif name~="bg" and not name:find("_sticker") then
-            local key=p.variant=="" and name or name.." "..p.variant
-            local opacity=255
-            if p.tr=="cgfade" then opacity=255*clamp(elapsed*3,0,1) end
-            if name=="white" and elapsed>1 and S.state=="line" then opacity=0 end
-            if name=="black" and (S.state=="line" and elapsed>1 and #S.layers>2) then opacity=0 end
-            sceneImage(key,opacity,elapsed)
+        if not p.leaving or T-p.leaving<p.leaveTime then
+            if p.layer=="front" then artCamera() end
+            if isChar[name] then actor(p)
+            elseif name=="console_bg" then box(15,4,577,175,0x111217,232)
+            elseif p.content and name:find("^console") then
+                local lines=wrap(p.content,"mono",14,553)
+                paragraph(lines,29,name=="console_history" and 45 or 20,"mono",14,WHITE,553,18,7)
+            elseif name=="console_caret" then
+                if T%1<.52 then box(25,21,2,16,WHITE) end
+            elseif name~="bg" and not name:find("_sticker") then
+                local key=p.variant=="" and name or name.." "..p.variant
+                sceneImage(key,layerAlpha(p),elapsed,p.tr,p.param)
+            end
         end
     end
+    artCamera()
     if S.fx>T and not G.settings.censor then
         local t=math.floor(T*24)
         for i=1,10 do box((i*97+t*29)%640,(i*431+t*73)%540,365,2+(i*4)%19,i%2==0 and 0x800e41 or 0x060817,145) end
     end
     if S.slide>T then
-        local a=(S.slide-T)/.35
+        local a=clamp((S.slide-T)/(S.slideTime or .35),0,1)
         if (S.transition or ""):find("wipe") then box(0,0,960*a,544,0xffc7e4,177)
-        else box(0,0,960,544,0,a*205) end
+        elseif S.fadeBG then sceneImage(S.fadeBG,a*255)
+        else box(0,0,960,544,0,a*145) end
     end
 end
 local quick={"History","Skip","Auto","Save","Load","Settings","Menu"}
@@ -239,7 +180,7 @@ local function drawText()
     local layout=dialogueRows(S.line)
     local left=math.floor(S.progress or 0)
     if left>=(utf8.len(S.line) or #S.line) then left=math.huge end
-    local dark=S.v.style.say_dialogue=="edited"
+    local dark=S.ink or S.v.style.say_dialogue=="edited"
     for i,r in ipairs(layout.rows) do
         if left<=0 then break end
         label(left>=#r and r or utfcut(r,left),106,398+(i-1)*layout.lh,dark and "dark" or "say",layout.size,dark and (G.settings.contrast and 0xffc7e4 or 0) or WHITE,nil,750)
@@ -261,7 +202,7 @@ local function drawText()
     end
 end
 local function drawChoices()
-    local list=S.choices or {{"Natsuki."},{"Yuri."}}
+    local list=S.choices or {{loc("Natsuki.")},{loc("Yuri.")}}
     local stride=math.min(65,math.floor(488/#list))
     local bh=math.min(49,stride-5)
     local y=math.max(25,230-#list*32)

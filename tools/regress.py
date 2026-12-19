@@ -127,6 +127,31 @@ def integrity(h):
     assert(t.n==-3 and t.a and t.b==false and t.c[3]=="A\0Z" and t.q==5.5)
     for i=0,#raw-1 do assert(not decode(raw:sub(1,i))) end
     assert(not decode(raw.."x"))
+    assert(not decode(string.format("DDLP%c%c%c",3,5,1)..string.pack("<s4BdB","k",2,0/0,0)))
+    storage["profile.bak"]=storage.profile
+    for _,change in ipairs({
+        function(g) g.settings.music="loud" end,
+        function(g) g.flags=1 end,
+        function(g) g.slots[2]=true end,
+        function(g) g.seen.ch0_main=0 end,
+        function(g) g.p.clear=false end,
+        function(g) g.wall=20000 end,
+        function(g) g.playlist[1]=99 end
+    }) do
+        local g=clone(G)
+        change(g)
+        storage.profile=encode(g)
+        loadProfile()
+        assert(G.accepted and G.settings.speed==105 and activeSlot(0) and U.toast:find("backup"))
+    end
+    storage["profile.bak"]=nil
+    storage["slot0.bak"]=storage.slot0
+    local slot=decode(storage.slot0)
+    slot.story.pc=-1
+    storage.slot0=encode(slot)
+    loadSlot(0)
+    assert(S and S.pc>0 and U.toast:find("backup"))
+    storage["slot0.bak"]=nil
     assert(not decode("DDLP\3"..string.rep("\5\1\1\0\0\0x",55)))
     storage.slot0="torn"
     local previous=S

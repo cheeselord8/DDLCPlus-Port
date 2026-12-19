@@ -114,7 +114,7 @@ static int l_blit(lua_State *L){
     float sx=NUM(9),sy=NUM(10),sw=NUM(11),sh=NUM(12);
     if(sw<=0)sw=vita2d_texture_get_width(t);
     if(sh<=0)sh=vita2d_texture_get_height(t);
-    vita2d_draw_texture_part_tint_scale_rotate(t,x+w*.5f,y+h*.5f,sx,sy,sw,sh,w/sw,h/sh,0,tint(INT(7),alpha));
+    vita2d_draw_texture_part_tint_scale_rotate(t,x+w*.5f,y+h*.5f,sx,sy,sw,sh,w/sw,h/sh,NUM(13),tint(INT(7),alpha));
     return 0;
 }
 static int l_rect(lua_State *L){
@@ -129,7 +129,7 @@ typedef struct {Request req; unsigned char *data; stb_vorbis *v; int pos,full; f
 static Request requests[CHANNELS];
 static volatile int positions[CHANNELS],playing[CHANNELS],musicvol=70,sfxvol=75,running;
 static volatile unsigned outputs,output_errors,audio_errors,active_buffers[CHANNELS],opened[CHANNELS],wraps[CHANNELS];
-static volatile int audio_status;
+static volatile int audio_status,hold_scene;
 static SceUID mutex=-1,thread=-1;
 static void sound_close(Sound *s){
     if(s->v) stb_vorbis_close(s->v);
@@ -174,6 +174,7 @@ static int audio_thread(SceSize size,void *arg){
                     if(r.off && !a->v) audio_errors++;
                 }
             }
+            if(hold_scene && i!=2)continue;
             int fill=0;
             for(int tries=0;fill<NS && a->v && tries<4;tries++){
                 int chunk=NS-fill;
@@ -222,6 +223,7 @@ static int l_voice(lua_State *L){
     return 0;
 }
 static int l_vol(lua_State *L){musicvol=NUM(1)*100;sfxvol=NUM(2)*100;return 0;}
+static int l_hold(lua_State *L){hold_scene=lua_toboolean(L,1);return 0;}
 static int l_audio(lua_State *L){
     int i=INT(1);if(i<0||i>=CHANNELS)i=0;
     lua_pushnumber(L,positions[i]/(double)RATE);lua_pushboolean(L,playing[i]);return 2;
@@ -240,6 +242,7 @@ int media_init(lua_State *L){
     lua_pushinteger(L,media_size);lua_setglobal(L,"ArchiveLength");
     lua_register(L,"blit",l_blit);lua_register(L,"rect",l_rect);lua_register(L,"voice",l_voice);
     lua_register(L,"mixvol",l_vol);lua_register(L,"audioState",l_audio);
+    lua_register(L,"audioHold",l_hold);
     lua_register(L,"bitmapFont",l_font);lua_register(L,"typeset",l_typeset);
     lua_register(L,"languageBytes",l_locale_bytes);
     mutex=sceKernelCreateMutex("DDLP voice",0,0,NULL);

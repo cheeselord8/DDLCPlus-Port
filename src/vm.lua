@@ -16,7 +16,8 @@ function glitch(n)
 end
 local function get(k)
     if k=="persistent" then return G.p end
-    if k=="player" or k=="currentuser" then return G.p.playername end
+    if k=="player" then return G.p.playername end
+    if k=="currentuser" then return G.settings.nickname or "" end
     if k=="True" then return 1 end
     if k=="None" then return NONE end
     if Poems[k] then return k end
@@ -44,11 +45,12 @@ function interpolate(text,record,previous)
         if k=="player" or k=="currentuser" or k=="persistent.playername" then return str(v) end
         return storyTerm(str(v))
     end)
-    s=s:gsub("{\\?i}",""):gsub("{[^}]-}",""):gsub("<[/!]?[%a][^>]->","")
-    return s:gsub("\\n","\n"):gsub("\\'","'"):gsub('^%s+','')
+    s=s:gsub("<br>","\n"):gsub("{\\?i}",""):gsub("{[^}]-}",""):gsub("<[/!]?[%a][^>]->","")
+    return s:gsub("\\n","\n"):gsub("\\'","'"):gsub('^[ \r\n\t]+','')
 end
 function waitStory(kind)
     S.state=kind S.time=T S.progress=0 S.scroll=0 S.page=1
+    if kind=="choice" then S.repeatSkip=U.skip and G.settings.afterChoice or nil end
     if kind~="delay" and kind~="line" then U.sel=1 U.auto=false U.skip=false end
 end
 local function pause(sec)
@@ -125,8 +127,10 @@ local function fn(k,a,kw,obj)
     elseif k=="_UnhandledExpression_1426355809" then
         G.p.clearall=1 for i=1,10 do if G.p.clear[i]~=1 then G.p.clearall=0 end end
     elseif k=="Return" then return x or 1
-    elseif k=="set" or k=="list" then return x or {}
-    elseif k=="intersection" then return {} end
+    elseif k=="set" or k=="list" then return x or 0
+    -- Both calls test whether the original PC game detected a recorder.
+    -- The Vita uses an explicit preference and never reads the process list.
+    elseif k=="intersection" then return bit(G.settings.recording) end
     return 0
 end
 function evalExpr(e)
@@ -209,31 +213,56 @@ function hideLayer(name)
     if name=="tear" then S.fx=0 end
     for i=#S.layers,1,-1 do
         local p=S.layers[i]
-        if p.key==name then table.remove(S.layers,i) end
+        if p.key==name then
+            if p.tr=="cgfade" and not U.fast then
+                p.leaving=T p.leaveTime=.5 p.key="~"..p.order
+            else table.remove(S.layers,i) end
+        end
     end
 end
 function findLayer(key)
     for _,a in ipairs(S.layers) do if a.key==key then return a end end
 end
-function showLayer(name,variant,tr,alias,z,behind,layer,content,focus)
-    if name=="master" or name=="screens" then if tr~="" then S.shake=T+.24 end return end
+function showLayer(name,variant,tr,alias,z,behind,layer,content,focus,param,opacity)
+    if name=="master" or name=="screens" then
+        S[name]=tr~="" and {tr=tr,since=T,param=param or 0} or nil
+        return
+    end
+    for i=#S.layers,1,-1 do
+        local item=S.layers[i]
+        if item.leaving and T-item.leaving>=item.leaveTime then table.remove(S.layers,i) end
+    end
     local key=alias~="" and alias or name
-    if tr=="thide" or tr=="lhide" or tr=="rhide" then hideLayer(key) return end
     local p=findLayer(key)
+    if tr=="thide" or tr=="lhide" or tr=="rhide" then
+        if p then
+            if U.fast then hideLayer(key)
+            else
+                p.leaving=T p.leaveTime=.25 p.leaveMode=tr
+                p.key="~"..p.order
+            end
+        end
+        return
+    end
     if not p then
-        p={key=key,name=name,variant="",tr="t11",z=1,since=T,order=S.order}
+        p={key=key,name=name,variant="",tr=tr~="" and tr or "t11",z=1,since=T,changed=T,order=S.order}
         S.order=S.order+1
         table.insert(S.layers,p)
     end
     if name=="bg" then S.bg="bg "..variant end
+    if p.name~=name or variant~="" and p.variant~=variant then p.changed=T end
     p.name=name
     if variant~="" and variant~="behind" then p.variant=variant end
     if tr~="" then
-        if tr~=p.tr then p.prev=p.tr p.since=T end
-        p.tr=tr
+        if tr~=p.tr or tr:sub(1,1)=="h" or tr:sub(1,1)=="d" or opacity then
+            if T~=p.since then p.prev=p.tr end
+            p.since=T
+        end
+        p.tr=tr p.param=param p.opacity=opacity
     end
     if z>=0 then p.z=z end
-    if layer=="front" then p.z=12 end
+    if layer=="front" then p.z=200+math.max(z,0) end
+    p.layer=layer
     if behind~="" then local b=findLayer(behind) if b then p.z=b.z-.01 end end
     if name=="bg" then p.z=-1 end
     p.content=content p.focus=focus
@@ -299,7 +328,7 @@ function startDDLC(splash)
         U.start=T U.ghost=G.p.playthrough==2 and not truth(G.p.seen_ghost_menu) and math.random(64)==1
         G.allowS=false
         if U.ghost then G.p.seen_ghost_menu=1 unlock("special_ghost") sound("ghostmenu",0) else sound("t1",0) end
-        if splash or U.ghost then
+        if (splash and not G.settings.shortIntro) or U.ghost then
             U.page="splash"
             U.splashText=persistentText(G.p.playthrough==2 and math.random(4)==1 and math.random(28,39) or 40)
         end
@@ -374,11 +403,11 @@ local function say(op)
     if who=="dc" then return end
     if variant~="" and cast[who] then
         local p=findLayer(cast[who])
-        if p then p.variant=variant end
+        if p and p.variant~=variant then p.variant=variant p.changed=T end
     end
     S.who=who
     S.lineId=S.pc-1 S.autoNext=op[5]==1 S.cps=op[7] S.waits=op[8] S.indices=op[9]
-    S.lineBlock=S.b
+    S.lineBlock=S.b S.ink=op[4]:find("<color=#000>",1,true)~=nil
     refreshLine(true)
     S.window=true
     waitStory("line")
@@ -401,12 +430,20 @@ function pump()
         local t=op[1]
         S.pc=S.pc+1
         if t==0 then say(op)
-        elseif t==1 then showLayer(op[2],op[3],op[4],op[5],op[6],op[7],op[8],#op[9]>0 and str(evalExpr(op[9])) or nil,op[10])
+        elseif t==1 then showLayer(op[2],op[3],op[4],op[5],op[6],op[7],op[8],#op[9]>0 and str(evalExpr(op[9])) or nil,op[10],op[11] and #op[11]>0 and evalExpr(op[11]) or nil,op[12])
         elseif t==2 then hideLayer(op[2])
-        elseif t==3 then S.bg=Images["bg "..op[2]] and "bg "..op[2] or op[2] S.layers={} S.window=false S.fake=nil S.paper=nil
+        elseif t==3 then
+            S.previousBg=S.bg S.bgSince=T
+            S.bg=Images["bg "..op[2]] and "bg "..op[2] or op[2]
+            S.layers={} S.window=false S.fake=nil S.paper=nil
         elseif t==4 then
             local tr=op[2]
-            if tr~="None" and tr~="" and not U.fast then S.slide=T+.35 S.transition=tr end
+            if tr~="None" and tr~="" and not U.fast then
+                S.transition=tr
+                S.slideTime=math.max(.08,math.min(2,tonumber(tr:match("^Dissolve%(([%d%.]+)")) or .35))
+                S.slide=T+S.slideTime
+                S.fadeBG=S.bgSince==T and S.previousBg or nil
+            end
         elseif t==5 then sound(op[2],op[3],op[4])
         elseif t==6 then
             stopAudio(op[2]==2 and 1 or 0,op[3])
@@ -444,6 +481,7 @@ function advance(i)
         local nextLine=S.choices[i or 1]
         log("CHOICE "..S.b.." "..(i or 1).." -> "..nextLine[2])
         S.pc=nextLine[2] S.choices=nil
+        if S.repeatSkip then U.skip=true S.repeatSkip=nil end
     elseif state=="confirm" then S.v._return=(S.b=="ch23_end" or i==1) and 1 or 0
     elseif state=="still" and S.b=="poem_special_5" and T-S.time>=8 then unlock("special5b")
     end

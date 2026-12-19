@@ -11,6 +11,20 @@ assert '--normal' in sys.argv, 'Use --normal to exclude QA code'
 h=Player()
 h.run('''
 assert(not drawQA and not qaEvent)
+local write=writefile
+profileChecks=0
+function writefile(k,d,keep)
+    if not write(k,d,keep) then return false end
+    if k=="profile" then
+        local live=G
+        loadProfile()
+        assert(G.accepted==live.accepted and G.cycle==live.cycle and G.p.playthrough==live.p.playthrough and
+            G.p.autoload==live.p.autoload and G.p.playername==live.p.playername, "Invalid profile")
+        G=live
+        profileChecks=profileChecks+1
+    end
+    return true
+end
 local row=osRow
 nav={}
 function osRow(id,caption,note,x,y,w,height,on)
@@ -346,3 +360,4 @@ missing=[x['Name'] for x in meta['UnlockInfo'] if not h.g.G.unlocks[x['Name']]]
 print('Remaining non-collection events',missing)
 assert not missing
 h.glitch_free()
+print("Verified profile writes",h.g.profileChecks)

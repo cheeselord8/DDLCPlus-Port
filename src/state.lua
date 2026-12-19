@@ -25,7 +25,7 @@ function decode(raw)
         local t=raw:byte(i) i=i+1
         if t==0 then return nil
         elseif t==1 then local v v,i=unpack("<s4",raw,i) return v
-        elseif t==2 then local v v,i=unpack("<d",raw,i) return math.tointeger(v) or v
+        elseif t==2 then local v v,i=unpack("<d",raw,i) assert(math.abs(v)<math.huge) return math.tointeger(v) or v
         elseif t==3 then return true
         elseif t==4 then return false
         elseif t==5 then
@@ -34,7 +34,8 @@ function decode(raw)
                 local k=one(depth+1)
                 if k==nil then return a end
                 assert(type(k)=="number" or type(k)=="string")
-                a[k]=one(depth+1)
+                assert(a[k]==nil)
+                local v=one(depth+1) assert(v~=nil) a[k]=v
             end
         else error("Broken save data") end
     end
@@ -47,24 +48,79 @@ function log(s) alog(tostring(s)) end
 function fresh()
     return {p={},chars={sayori=true,yuri=true,natsuki=true,monika=true},allowM=true,allowS=true,flags={},unlocks={},mail={},playlist={},favorites={},slots={},seen={},wall=1,cycle=1,accepted=false,settings={speed=45,auto=4,music=70,sound=75,skip=false,warn=false,contrast=false,censor=false,touch=true},starting=true}
 end
+local recovered={}
+local function restoreFile(name,valid)
+    local raw,backup=readfile(name)
+    local data=decode(raw)
+    if not backup and not (data and valid(data)) then
+        raw=readfile(name,true) data=decode(raw) backup=true
+    end
+    if not data or not valid(data) then return nil end
+    if backup then
+        recovered[name]=true
+        log("RECOVERED "..name.." from backup")
+        toast("Restored the backup for "..name..".")
+    end
+    return data
+end
+local function storeFile(name,raw)
+    if not writefile(name,raw,recovered[name]) then return false end
+    recovered[name]=nil return true
+end
+local function validProfile(g)
+    local default=fresh()
+    for k,v in pairs(default) do if type(g[k])~=type(v) then return false end end
+    for k,v in pairs(default.settings) do if type(g.settings[k])~=type(v) then return false end end
+    for k,v in pairs({speed={15,105},auto={1,10},music={0,100},sound={0,100}}) do
+        if g.settings[k]<v[1] or g.settings[k]>v[2] then return false end
+    end
+    if not Gallery[g.wall] or g.cycle<1 or type(g.p.playername)~="string" or type(g.p.autoload)~="string"
+        or type(g.p.playthrough)~="number" or g.p.playthrough<0 or g.p.playthrough>4
+        or type(g.p.clear)~="table" or type(g.p.monikatopics)~="table" then return false end
+    if g.settings.nickname and type(g.settings.nickname)~="string" then return false end
+    for _,k in ipairs({"boxes","jukeboxTime"}) do if g[k] and type(g[k])~="number" then return false end end
+    for _,v in pairs(g.seen) do if type(v)~="string" then return false end end
+    for _,v in pairs(g.playlist) do if not Songs[v] then return false end end
+    for i,v in pairs(g.slots) do
+        if type(i)~="number" or type(v)~="table" or type(v.block)~="string" or type(v.cycle)~="number" or
+            type(v.name)~="string" or type(v.stamp)~="string" then return false end
+    end
+    return true
+end
 function loadProfile()
-    local g=decode(readfile("profile"))
-    if not g or not g.settings or not g.p or not g.slots then g=fresh() end
-    G=g
+    G=restoreFile("profile",validProfile) or fresh()
 end
 function persist()
-    if not writefile("profile",encode(G)) then toast("Could not save progress. Check free space.") return false end
+    if not storeFile("profile",encode(G)) then toast("Could not save progress. Check free space.") return false end
     return true
 end
 function activeSlot(i)
     local summary=G.slots[i]
     if summary and (summary.side or summary.cycle==G.cycle) then return summary end
 end
+-- Absolute timestamps belong to one process. Anchor them to the point where
+-- the menu opened, or to the saved frame after a cold launch.
+function moveStoryClock(stamp)
+    if not S or not stamp then return end
+    local delta=T-stamp
+    local function shift(obj,keys)
+        if not obj then return end
+        for _,k in ipairs(keys) do
+            if type(obj[k])=="number" then obj[k]=obj[k]+delta end
+        end
+    end
+    shift(S,{"time","started","ready","rigGrace","bgSince","slide","shake","fx","credits","creditSong","roll","musicTime"})
+    shift(S.v,{"starttime"})
+    shift(S.master,{"since"}) shift(S.screens,{"since"})
+    shift(S.game,{"start","bounce"})
+    for _,a in ipairs(S.layers) do shift(a,{"since","changed","leaving"}) end
+    S.pausedAt=nil
+end
 function saveSlot(i,silent)
     if not S or not S.state then return false end
     local summary={side=S.side or false,cycle=G.cycle,block=S.b,pc=S.pc,chapter=S.v.chapter or 0,act=G.p.playthrough,name=G.p.playername,stamp=walltime(),language=G.settings.language or 1,bg=S.bg}
-    local data=encode({meta=summary,story=S})
-    if not writefile("slot"..i,data) then toast("Save failed") return false end
+    local data=encode({meta=summary,story=S,clock=S.pausedAt or T,musicPos=audioState(0)})
+    if not storeFile("slot"..i,data) then toast("Save failed") return false end
     G.slots[i]=summary
     if not persist() then return false end
     if not silent then toast(i==0 and "Quick save complete" or "Saved to slot "..i) end
@@ -87,8 +143,24 @@ function loadSlot(i)
         persist() beginStory("yuri_kill_2",false)
         return
     end
-    local tmp=decode(readfile("slot"..i))
-    if not tmp or not tmp.meta or not tmp.story or not Script[tmp.story.b] or not tmp.story.state or tmp.meta.cycle~=sum.cycle or not tmp.story.v then toast("This slot could not be read.") return end
+    local tmp=restoreFile("slot"..i,function(t)
+        local s=t.story
+        if type(t.meta)~="table" or type(s)~="table" or not Script[s.b] or type(t.meta.name)~="string"
+            or type(s.state)~="string" or t.meta.cycle~=sum.cycle or type(s.v)~="table"
+            or type(s.pc)~="number" or s.pc<1 or s.pc>#Script[s.b]+1 or type(s.v.config)~="table" or type(s.v.style)~="table"
+            or type(s.history)~="table" or type(s.layers)~="table" or type(s.stack)~="table"
+            or type(s.time)~="number" or t.clock and type(t.clock)~="number" then return false end
+        if s.state=="line" and type(s.line)~="string" then return false end
+        if s.state=="choice" and (type(s.choices)~="table" or not s.choices[1]) then return false end
+        if s.state=="poetry" and (type(s.game)~="table" or type(s.game.list)~="table") then return false end
+        for _,list in ipairs({s.history,s.layers,s.stack}) do
+            for _,e in ipairs(list) do if type(e)~="table" then return false end end
+        end
+        return true
+    end)
+    if not tmp then
+        toast("This slot could not be read.") return
+    end
     S=tmp.story
     if not S.side then
         G.p.playername=tmp.meta.name
@@ -98,15 +170,14 @@ function loadSlot(i)
         end
     end
     S.v.style.normal="normal" S.v.style.edited="edited" S.v.style.default_monika="default_monika"
-    S.started=T S.fx=0 S.shake=0 S.slide=0 S.time=T S.ready=nil S.rigGrace=nil
+    moveStoryClock(tmp.clock or S.time)
     if (tmp.meta.language or 1)~=(G.settings.language or 1) then refreshStoryLanguage()
     elseif S.state=="line" and refreshLine then refreshLine() end
-    if S.game then S.game.start=T S.game.bounce=0 S.game.last=0 end
-    for _,a in ipairs(S.layers) do a.since=T-1 end
+    if S.game then S.game.bounce=0 S.game.last=0 end
     U.auto=false U.hidden=false U.skip=false U.page="story" U.sel=1 U.resume=true
     stopAudio(0)
     if S.music then
-        local queued=S.queued sound(S.music,0) S.queued=queued
+        local queued=S.queued sound(S.music,0,0,tmp.musicPos) S.queued=queued
     end
     U.fast=false
     log("LOAD "..i.." "..S.b.." "..S.pc)
@@ -183,7 +254,7 @@ function audioPlay(info,ch,loop,fade)
     voice(ch,a[1],a[2],loop,info[2] or 0,info[3] or 0,info[4] or 0,fade or 0)
     return true
 end
-function sound(key,ch,fade)
+function sound(key,ch,fade,resume)
     if type(key)~="string" or key=="" then return end
     local m=ch==0 or ch==1
     if m and S and U.page=="story" then
@@ -191,6 +262,10 @@ function sound(key,ch,fade)
     end
     local info=Audio[key] or key
     if S and S.v and S.v.audio and type(S.v.audio[key])=="table" then info=S.v.audio[key] end
+    if type(resume)=="number" and resume>0 and m then
+        if type(info)=="string" then info={info,resume,0,0}
+        elseif type(info)=="table" then info={info[1],resume,info[3],info[4]} end
+    end
     if S and S.credits and m then
         if key=="8ff181c5bd3496a4b91e8632063b35c3" then S.creditSong=T info={"credits",0,0,0} end
         audioPlay(info,0,false,fade)

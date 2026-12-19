@@ -4,7 +4,7 @@ lua.execute('''function blit(...) end function rect(...) end
 function move() end
 U.hits={} U.toastEnd=0
 function U:autoOff() self.auto=false self.skip=false end''')
-for path in ['src/draw.lua','src/desktop.lua','src/play.lua']:
+for path in ['src/draw.lua','src/desktop.lua','src/effects.lua','src/play.lua']:
     lua.execute(Path(path).read_text(encoding='utf8'),name=path)
 lua.execute('''
 local orig=pump

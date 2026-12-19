@@ -19,7 +19,7 @@ function desktop(cursor)
         if act==3 then G.chars.natsuki=nil G.chars.yuri=nil G.allowM=true end
         if act==4 then G.chars.monika=nil end
     end
-    U.music=nil U.home=cursor or 1
+    U.music=nil U.home=cursor or 1 U.drag=nil U.dragKeys=nil
     page("desktop",U.home) S=nil G.starting=false
     unlockedExtras() persist()
 end
@@ -297,20 +297,36 @@ end
 local function runVM()
     unlock("testvm_open") startConsole("vm")
 end
+local function closeBox(cancel)
+    local a=U.drag
+    if not cancel and a and math.abs(a[1]-a[3])>5 and math.abs(a[2]-a[4])>5 then
+        G.boxes=(G.boxes or 0)+1 G.dirty=true log("DESKTOP BOX "..G.boxes)
+        if G.boxes>=50 then unlock("draw_boxes") end
+    end
+    U.drag=nil U.dragKeys=nil
+end
+local function drawBoxInput(k)
+    if k.touch and k.x>=310 and k.y<490 then
+        U.drag={k.x,k.y,k.x,k.y} U.dragKeys=nil
+    elseif k.sq and not U.drag then
+        U.drag={633,244,633,244} U.dragKeys=true return true
+    end
+    local a=U.drag
+    if not a then return false end
+    if U.dragKeys then
+        if k.back or k.ok or k.sq then closeBox(k.back) return true end
+        a[3]=clamp(a[3]+(k.left and -28 or k.right and 28 or 0),310,959)
+        a[4]=clamp(a[4]+(k.up and -24 or k.down and 24 or 0),0,489)
+    elseif k.x>=0 and G.settings.touch then
+        a[3]=clamp(k.x,310,959) a[4]=clamp(k.y,0,489)
+    else closeBox(false) end
+    return true
+end
 function desktopInput(k)
     local p=U.page
     if p=="desktop" then
-        if k.touch and k.x>=310 and k.y<490 then U.drag={k.x,k.y,k.x,k.y} end
-        if U.drag then
-            if k.x>=0 and G.settings.touch then U.drag[3]=clamp(k.x,310,959) U.drag[4]=clamp(k.y,0,489)
-            else
-                if math.abs(U.drag[1]-U.drag[3])>5 and math.abs(U.drag[2]-U.drag[4])>5 then
-                    G.boxes=(G.boxes or 0)+1 G.dirty=true log("DESKTOP BOX "..G.boxes)
-                    if G.boxes>=50 then unlock("draw_boxes") end
-                end
-                U.drag=nil
-            end
-        end
+        if drawBoxInput(k) then return end
+        if k.tri or k.tap=="awards" then U.home=U.sel page("awards") return end
         move(k,#apps,1,true)
         if k.start then U.sel=1 k.ok=true end
         if k.ok then
@@ -323,6 +339,15 @@ function desktopInput(k)
             elseif i==6 then page("mail")
             elseif i==7 then settingsFrom("desktop")
             elseif i==8 then askExit() end
+        end
+    elseif p=="awards" then
+        if k.back then toHome() return end
+        move(k,#Awards)
+        if k.l or k.r then U.sel=clamp(U.sel+(k.l and -9 or 9),1,#Awards) end
+        if k.ok then
+            local a=Awards[U.sel]
+            if available(a[1]) then prompt("Earned on this Vita\n\n"..loc(a[2]))
+            else prompt("This achievement is still locked.") end
         end
     elseif p=="sides" then
         if k.back then toHome() return end
@@ -418,13 +443,14 @@ function drawDesktop()
         cover(Gallery[G.wall][3])
         box(0,0,310,490,NAVY,230)
         img("os/user icon",28,24,44,44) label("root",88,23,"head",24)
-        label("Data collected   "..completion().."%",88,51,"small",16,0xccd6ee)
+        label(persistentText(562):gsub("%[#%]",str(completion())),88,51,"small",16,0xccd6ee,nil,208)
+        hit("awards",0,0,310,88)
         local _,unread=mailList()
         for i,name in ipairs(apps) do
             local y=91+48*(i-1)
             if i==U.sel then box(0,y,310,48,0x5577a6,230) box(0,y,5,48,PINK) end
             img("os/"..icons[i].." icon",33,y+7,34,34)
-            label(name,86,y+12,"ui",22)
+            label(loc(name),86,y+12,"ui",22,WHITE,nil,i==6 and 168 or 215)
             if i==6 and unread>0 then label(tostring(unread),267,y+12,"head",21,PINK) end
             hit(i,0,y,310,48)
         end
@@ -432,29 +458,46 @@ function drawDesktop()
             local x1,y1,x2,y2=table.unpack(U.drag)
             local x,y,w,h=math.min(x1,x2),math.min(y1,y2),math.abs(x2-x1),math.abs(y2-y1)
             if w>3 and h>3 then box(x,y,w,h,0x6698dd,74) border(x,y,w,h,0xaecaf6,1) end
+            if U.dragKeys then
+                box(x2-8,y2-1,17,3,NAVY) box(x2-1,y2-8,3,17,NAVY)
+                box(x2-7,y2,15,1,WHITE) box(x2,y2-7,1,15,WHITE)
+            end
         end
         box(0,490,W,54,0x101b33,240)
         img("os/mes logo button color",19,499,47,37)
-        label(U.music and Songs[U.music][1] or "Metaverse Enterprise Solutions",87,507,"ui",19,WHITE,nil,493)
+        label(U.music and Songs[U.music][1] or "Metaverse Enterprise Solutions",80,508,"ui",18,WHITE,nil,302)
         local stamp=walltime()
         label(stamp:sub(-5),932,506,"ui",20,WHITE,"right")
-        label("X  Open     Start  DDLC",839,508,"ui",17,0xc3cae0,"right")
+        label(U.dragKeys and "D-pad  Resize     X  Finish     O  Cancel" or "X  Open    Start  DDLC    Square  Box    Triangle  Awards",839,508,"ui",16,0xc3cae0,"right",430)
+    elseif p=="awards" then
+        local count=0
+        for _,a in ipairs(Awards) do if available(a[1]) then count=count+1 end end
+        osWindow(loc("Achievements"),count.."  /  "..#Awards,"Up / Down  Select     L / R  Page     X  Details")
+        local off=scrollStart(#Awards,9)
+        for i=1,9 do
+            local n=i+off local a=Awards[n]
+            if a then
+                local earned=available(a[1])
+                osRow(n,string.format("%02d    ",n)..(earned and loc(a[2]) or "???"),earned and "Earned" or "Locked",35,81+45*(i-1),884,44,n==U.sel)
+            end
+        end
+        bar(927,81,5,405,off,#Awards,9)
     elseif p=="sides" then
-        osWindow("Side Stories","DDLC Plus!","Up / Down  Story        Left / Right  Part        X  Play")
+        osWindow(loc("Side Stories"),"DDLC Plus!","Up / Down  Story        Left / Right  Part        X  Play")
         local limit=sideOpen(8,1) and 8 or 7
         for i=1,limit do
             local s=Sides[i]
-            osRow(i,s[1],sideOpen(i,1) and "" or "Locked",29,89+(i-1)*49,346,48,U.sel==i)
+            osRow(i,loc(s[1]),sideOpen(i,1) and "" or "Locked",29,89+(i-1)*49,346,48,U.sel==i)
         end
         local entry=Sides[U.sel]
         local key=entry[1]:lower():gsub("-"," "):gsub("test vm","testvm")
         local visible=sideOpen(U.sel,1)
         img("os/"..key..(visible and "" or "_g"),421,87,466,270)
         if not visible then box(421,87,466,270,NAVY,110) label("Locked",654,209,"head",28,WHITE,"center") end
-        label(entry[1],654,373,"head",26,NAVY,"center")
+        label(loc(entry[1]),654,373,"head",26,NAVY,"center",460)
         for j=1,U.sel>6 and 1 or 2 do
             local x=U.sel>6 and 552 or 428+235*(j-1)
-            osRow("part"..j,U.sel>6 and "Open" or "Part "..j,sideOpen(U.sel,j) and "Play" or "Locked",x,416,215,52,U.part==j)
+            osRow("part"..j,loc(U.sel>6 and "Open" or "Part "..j),sideOpen(U.sel,j) and loc("Play") or "Locked",x,416,215,52,U.part==j)
         end
     elseif p=="files" then
         local rows=filesAt(U.path)

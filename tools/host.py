@@ -18,7 +18,7 @@ class Host:
         self.lua.execute('''logs={} storage={} curr={} function alog(s) logs[#logs+1]=s end
 function voice(ch,off,len,loop,start,ending,repeatAt,fade) curr[ch]=off end function mixvol() end function audioState(ch) return 1, (curr[ch] or 0)>0 end
 function writefile(k,d) storage[k]=d return true end
-function readfile(k) return storage[k] end
+function readfile(k,backup) return storage[backup and (k..".bak") or k],backup end
 function walltime() return "2026-12-18  21:15",21,15,37 end
 ''')
         if verbose:self.g.alog=print
@@ -28,7 +28,7 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
         self.g.Version='01.00-QA' if qa else '01.00'
         self.g.T=self.t
         if source:
-            names=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
+            names=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/effects.lua','src/play.lua']
             if qa:names+=['src/qa.lua']
             names+=['src/app.lua']
             self.lua.execute('\n'.join(Path(n).read_text(encoding='utf8') for n in names))
@@ -45,13 +45,16 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
         return Image.open(io.BytesIO(self.media.read(n))).convert('RGBA')
     def color(self,c,a=255):
         return (int(c)>>16&255,int(c)>>8&255,int(c)&255,max(0,min(255,int(a))))
-    def blit(self,off,n,x,y,width,height,c,a,sx=0,sy=0,sw=0,sh=0):
+    def blit(self,off,n,x,y,width,height,c,a,sx=0,sy=0,sw=0,sh=0,angle=0):
         self.calls+=1
         if self.img is None or width<1 or height<1 or a<=0:return
         im=self.bitmap(off,n)
         if sw and sh:im=im.crop((sx,sy,sx+sw,sy+sh))
         if (width,height)!=im.size:im=im.resize((width,height),Image.Resampling.BILINEAR)
         if c!=0xffffff or a<255:im=ImageChops.multiply(im,Image.new('RGBA',im.size,self.color(c,a)))
+        if angle:
+            im=im.rotate(-math.degrees(angle),resample=Image.Resampling.BILINEAR,expand=True)
+            x+=(width-im.width)/2;y+=(height-im.height)/2
         self.img.alpha_composite(im,(int(x),int(y)))
     def rect(self,x,y,width,height,c,a):
         if self.img is None or width<1 or height<1:return

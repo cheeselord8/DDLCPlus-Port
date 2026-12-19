@@ -52,7 +52,7 @@ function setLanguage(n)
         end
         assert(#translation==16174,"Incomplete language bundle")
         for i,s in ipairs(SpecialStrings) do
-            if #s>32 then phrases[s:match("^%s*(.-)%s*$")]=translation[i] end
+            if #s>32 then phrases[s:match("^[ \n\t\r]*(.-)[ \n\t\r]*$")]=translation[i] end
         end
         glyphset(spec[4])
     end

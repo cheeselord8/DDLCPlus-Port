@@ -65,7 +65,11 @@ static int l_write(lua_State *L){
             sceIoClose(fd);
             if(ok){
                 SceIoStat st;
-                if(sceIoGetstat(dest,&st)>=0){
+                if(sceIoGetstat(dest,&st)>=0 && lua_toboolean(L,3)){
+                    /* The current file failed validation on load. Keep the
+                       known-good backup while replacing the damaged copy. */
+                    ok=sceIoRemove(dest)>=0;
+                }else if(sceIoGetstat(dest,&st)>=0){
                     sceIoRemove(bak);
                     ok=sceIoRename(dest,bak)>=0;
                 }
@@ -78,7 +82,7 @@ static int l_write(lua_State *L){
 }
 static int l_read(lua_State *L){
     char dest[128];
-    for(int j=0;j<2;j++){
+    for(int j=lua_toboolean(L,2)?1:0;j<2;j++){
         if(!path(dest,luaL_checkstring(L,1),j))break;
         SceUID fd=sceIoOpen(dest,SCE_O_RDONLY,0);
         if(fd<0)continue;
@@ -86,7 +90,8 @@ static int l_read(lua_State *L){
         if(sceIoRead(fd,h,8)==8 && h[0]>0 && h[0]<=2000000){
             char *data=malloc(h[0]);
             if(data && sceIoRead(fd,data,h[0])==(int)h[0] && checksum(data,h[0])==h[1]){
-                sceIoClose(fd);lua_pushlstring(L,data,h[0]);free(data);return 1;
+                sceIoClose(fd);lua_pushlstring(L,data,h[0]);free(data);
+                lua_pushboolean(L,j);return 2;
             }
             free(data);
         }

@@ -45,7 +45,7 @@ def build():
         objs=list(pool.map(compile_one,files))
     if '--probe' in sys.argv:code=b'function tick() return true end\n'
     else:
-        scripts=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/play.lua']
+        scripts=['work/game/assets.lua','work/game/script.lua','work/game/languages.lua','src/state.lua','src/locale.lua','src/vm.lua','src/draw.lua','src/desktop.lua','src/menu.lua','src/effects.lua','src/play.lua']
         if qa:scripts+=['src/qa.lua']
         scripts+=['src/app.lua']
         code=b'\n'.join(Path(p).read_bytes() for p in scripts)
