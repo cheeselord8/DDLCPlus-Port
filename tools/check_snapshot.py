@@ -3,12 +3,15 @@ import hashlib,sys,struct,re
 from pathlib import Path
 from host import Host
 
-def inspect(root):
+def inspect(root,*,fresh=False):
     h=Host(qa=False,source=True)
     g=h.g
     index=root/'hashes.txt'
     if not index.exists():index=root/'sums.txt'
     files=index.read_text(encoding='ascii').splitlines()
+    if fresh:
+        assert len(files)==1 and files[0].split()[1]=='profile.sav'
+        expected=dict(g.G.settings)
     for entry in files:
         digest,name=entry.split()
         assert re.fullmatch(r'(?:profile|slot\d{1,2})\.(?:sav|bak)',name)
@@ -25,6 +28,15 @@ def inspect(root):
         assert data.settings and data.unlocks if name.startswith('profile') else data.story and data.meta
         g.storage[name.removesuffix('.sav')]=payload
     g.loadProfile()
+    if fresh:
+        for record in (data,g.G):
+            assert record.accepted is False and record.starting is True and record.p.playername==''
+            assert record.p.autoload=='' and record.p.playthrough==0 and record.cycle==1
+            assert not any(list(record[k].keys()) for k in ('slots','unlocks','playlist','seen','flags','mail'))
+            assert dict(record.settings)==expected
+            assert set(record.chars.keys())=={'monika','yuri','natsuki','sayori'} and all(record.chars.values())
+        print(root.name,'fresh start verified, consent pending, default settings, no name, slots or unlocks')
+        return True
     assert g.G.accepted and g.G.p.playername is not None
     g.setLanguage(g.G.settings.language or 1)
     g.initPersistent()
@@ -40,4 +52,5 @@ def inspect(root):
     return True
 
 if __name__=='__main__':
-    for x in sys.argv[1:]:inspect(Path(x))
+    for x in sys.argv[1:]:
+        if x!='--fresh':inspect(Path(x),fresh='--fresh' in sys.argv)
