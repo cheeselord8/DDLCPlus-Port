@@ -78,6 +78,7 @@ local function validProfile(g)
         or type(g.p.playthrough)~="number" or g.p.playthrough<0 or g.p.playthrough>4
         or type(g.p.clear)~="table" or type(g.p.monikatopics)~="table" then return false end
     if g.settings.nickname and type(g.settings.nickname)~="string" then return false end
+    for _,k in ipairs({"opened","viewed","heard"}) do if g[k] and type(g[k])~="table" then return false end end
     for _,k in ipairs({"boxes","jukeboxTime"}) do if g[k] and type(g[k])~="number" then return false end end
     for _,v in pairs(g.seen) do if type(v)~="string" then return false end end
     for _,v in pairs(g.playlist) do if not Songs[v] then return false end end
@@ -281,6 +282,7 @@ function resetVm()
     n.unlocks=G.unlocks n.settings=G.settings n.wall=G.wall n.mail=G.mail n.favorites=G.favorites n.playlist=G.playlist
     n.accepted=true n.starting=false n.cycle=G.cycle+1
     n.jukeboxTime=G.jukeboxTime n.boxes=G.boxes n.loop=G.loop
+    n.opened=G.opened n.viewed=G.viewed n.heard=G.heard
     for i,t in pairs(G.slots) do if t.side then n.slots[i]=t end end
     G=n S=nil initPersistent() persist()
 end

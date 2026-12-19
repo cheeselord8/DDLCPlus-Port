@@ -19,7 +19,7 @@ function desktop(cursor)
         if act==3 then G.chars.natsuki=nil G.chars.yuri=nil G.allowM=true end
         if act==4 then G.chars.monika=nil end
     end
-    U.music=nil U.home=cursor or 1 U.drag=nil U.dragKeys=nil
+    U.music=nil U.home=cursor or 1 U.drag=nil U.dragKeys=nil U.notices=nil
     page("desktop",U.home) S=nil G.starting=false
     unlockedExtras() persist()
 end
@@ -198,8 +198,11 @@ local function fileOpen(row,del)
     end
     if f[3]~=0 or f[4]~=0 then
         local _,h,m=walltime()
-        if h%12~=f[3] or m~=f[4] then prompt("Unknown error. Please try again later.") return end
+        local ok=h%12==f[3] and m==f[4]
+        log(string.format("TIMED FILE %02d:%02d %s %s",h,m,ok and "OPEN" or "LOCKED",name))
+        if not ok then prompt("Unknown error. Please try again later.") return end
     end
+    log("VIRTUAL READ "..U.path..name)
     if name=="poemwords.txt" then unlock("poemword_file_open") end
     if name=="project plan.txt" then unlock("project_plan_open") end
     if name=="hxppy thxughts.png" then U.viewPath="files/hidden" U.folderSel=U.sel page("fileimage")
@@ -224,6 +227,28 @@ local function songlist(playing)
     end
     return a
 end
+-- Notifications are based on the visible items. A replacement track can
+-- be new even when the length of the list stays exactly the same.
+local function unviewedArt(i)
+    local entry=Gallery[i]
+    return entry and entry[4]~="" and available(entry[4]) and not (G.viewed and G.viewed[i])
+end
+local function sawArt()
+    if not unviewedArt(U.sel) then return end
+    G.viewed=G.viewed or {} G.viewed[U.sel]=true G.dirty=true U.notices=nil
+end
+local function collectNotices()
+    local gallery,music,sides=0,0,0
+    for i=1,#Gallery do if unviewedArt(i) then gallery=gallery+1 end end
+    for _,id in ipairs(songlist()) do
+        if Songs[id][3]~="" and not (G.heard and G.heard[id]) then music=music+1 end
+    end
+    for i=1,8 do for part=1,(i<=6 and 2 or 1) do
+        if sideOpen(i,part) and not (G.opened and G.opened[2*i+part]) then sides=sides+1 end
+    end end
+    U.notices={[4]=gallery,[5]=music,[2]=sides}
+    return U.notices
+end
 local function playTrack(id,start,keepQueue)
     if not id then return end
     local s=Songs[id]
@@ -240,6 +265,17 @@ local function playNext(delta)
     local idx=0
     for i,id in ipairs(list) do if id==U.music then idx=i end end
     local j=(idx-1+delta)%#list+1
+    -- A new variant may replace the playing entry in the All songs list.
+    -- Continue from the same position in the album when the old ID is gone.
+    if idx==0 and U.music and not U.musicList then
+        if delta>0 then
+            j=1
+            for i,id in ipairs(list) do if id>U.music then j=i break end end
+        else
+            j=#list
+            for i,id in ipairs(list) do if id<U.music then j=i end end
+        end
+    elseif idx==0 and delta<0 then j=#list end
     if U.page=="music" and U.playlist==U.musicList then U.sel=j end
     playTrack(list[j],nil,true)
 end
@@ -259,18 +295,32 @@ function musicTick()
             if G.jukeboxTime>1200 then unlock("mixtape") end
         end
         U.lastMusicTick=T
+        local s=Songs[U.music]
+        if s[6]~="" and not G.unlocks[s[6]] and t>=s[9]*.30 then
+            log("TRACK EVENT "..U.music.." "..string.format("%.3f",t).." of "..s[9])
+            unlock(s[6]) U.notices=nil persist()
+        end
         if not active then
-            local s=Songs[U.music]
-            if s[6]~="" then unlock(s[6]) persist() end
             if G.loop then playTrack(U.music,nil,true) else playNext(1) end
         end
     end
+end
+local function toggleTrack()
+    if not U.music then return end
+    if U.paused then playTrack(U.music,U.pos,true)
+    else U.paused=true U.pos=audioState(0) stopAudio(0) log("PAUSE TRACK "..U.music.." "..fmtTime(U.pos)) end
 end
 local function musicAction(k)
     if k.back then toHome() return end
     if k.tri or k.tap=="tab" then U.playlist=not U.playlist U.sel=1 U.offset=0 return end
     if k.start or k.tap=="loop" then G.loop=not G.loop toast(G.loop and "Repeat track" or "Play in order") return end
-    if k.l or k.r then playNext(k.r and 1 or -1) return end
+    if k.l or k.r or k.tap=="prevTrack" or k.tap=="nextTrack" then playNext((k.r or k.tap=="nextTrack") and 1 or -1) return end
+    if k.tap=="playTrack" and U.music then toggleTrack() return end
+    if k.tap=="seek" and U.music then
+        local seconds=clamp((k.x-621)/286,0,1)*Songs[U.music][9]
+        if U.paused then U.pos=seconds else playTrack(U.music,seconds,true) end
+        return
+    end
     local list=songlist()
     if #list==0 then return end
     move(k,#list)
@@ -281,10 +331,7 @@ local function musicAction(k)
         end end
         G.playlist[#G.playlist+1]=id toast("Added to playlist") persist()
     elseif k.ok then
-        if id==U.music then
-            if U.paused then playTrack(id,U.pos,true)
-            else U.paused=true U.pos=audioState(0) stopAudio(0) log("PAUSE TRACK "..id.." "..fmtTime(U.pos)) end
-        else playTrack(id) end
+        if id==U.music then toggleTrack() else playTrack(id) end
     elseif U.music and (k.left or k.right) then playTrack(U.music,math.max(0,U.pos+(k.left and -10 or 10)),true) end
 end
 local function galleryMove(delta)
@@ -293,6 +340,7 @@ local function galleryMove(delta)
         if available(Gallery[U.sel][4]) then break end
     end
     U.panx=0 U.pany=0 U.zoom=false
+    sawArt()
 end
 local function runVM()
     unlock("testvm_open") startConsole("vm")
@@ -325,6 +373,16 @@ end
 function desktopInput(k)
     local p=U.page
     if p=="desktop" then
+        if U.music and not U.drag then
+            if k.l or k.tap=="prevTrack" then playNext(-1) return end
+            if k.r or k.tap=="nextTrack" then playNext(1) return end
+            if k.left or k.tap=="playTrack" then toggleTrack() return end
+            if k.right or k.tap=="nowPlaying" then
+                U.home=5 page("music") U.playlist=U.musicList
+                for i,id in ipairs(songlist()) do if id==U.music then U.sel=i end end
+                return
+            end
+        end
         if drawBoxInput(k) then return end
         if k.tri or k.tap=="awards" then U.home=U.sel page("awards") return end
         move(k,#apps,1,true)
@@ -332,10 +390,20 @@ function desktopInput(k)
         if k.ok then
             local i=U.sel U.home=i
             if i==1 then U.music=nil stopAudio(0) startDDLC(true)
-            elseif i==2 then page("sides") U.part=1
+            elseif i==2 then
+                page("sides") U.part=1
+                G.opened=G.opened or {}
+                for j=1,8 do for part=1,(j<=6 and 2 or 1) do
+                    if sideOpen(j,part) then G.opened[2*j+part]=true end
+                end end
+                G.dirty=true U.notices=nil
             elseif i==3 then U.path="" page("files")
             elseif i==4 then page("gallery")
-            elseif i==5 then page("music") U.playlist=false
+            elseif i==5 then
+                page("music") U.playlist=false
+                G.heard=G.heard or {}
+                for index,id in ipairs(songlist()) do G.heard[id]=true if U.music==id then U.sel=index end end
+                G.dirty=true U.notices=nil
             elseif i==6 then page("mail")
             elseif i==7 then settingsFrom("desktop")
             elseif i==8 then askExit() end
@@ -390,7 +458,7 @@ function desktopInput(k)
         move(k,#Gallery,5)
         if k.l or k.r then U.sel=clamp(U.sel+(k.l and -15 or 15),1,#Gallery) end
         if k.ok then
-            if available(Gallery[U.sel][4]) then page("art",U.sel) U.zoom=false U.panx=0 U.pany=0
+            if available(Gallery[U.sel][4]) then sawArt() page("art",U.sel) U.zoom=false U.panx=0 U.pany=0
             else prompt(Gallery[U.sel][5]~="" and Gallery[U.sel][5] or "This picture has not been unlocked.") end
         end
     elseif p=="art" then
@@ -435,6 +503,32 @@ local function drawMusic()
         box(621,427,286,6,0xc0cce2) box(621,427,286*clamp(pos/math.max(1,s[9]),0,1),6,ROSE)
         label(fmtTime(pos),621,443,"small",16,NAVY) label(fmtTime(s[9]),908,443,"small",16,NAVY,"right")
         label(U.paused and "Paused" or U.music and "Now playing" or "Ready",765,443,"ui",17,ROSE,"center")
+        if U.music then
+            hit("seek",616,407,300,42)
+            hit("playTrack",653,101,224,225)
+            hit("playTrack",684,443,161,42)
+        end
+    end
+end
+local function drawMiniPlayer()
+    local s=Songs[U.music]
+    local pos=U.pos or 0
+    box(379,333,556,136,0x040d25,72)
+    box(375,329,556,136,NAVY,244)
+    img("jukebox_images/"..s[8],391,345,104,104)
+    label(s[1],511,345,"head",20,WHITE,nil,394)
+    label(s[2],511,374,"ui",16,0xd0dcef,nil,240)
+    label(fmtTime(pos).."  /  "..fmtTime(s[9]),911,374,"ui",16,0xd0dcef,"right",143)
+    box(511,399,401,4,0x516284)
+    box(511,399,401*clamp(pos/math.max(s[9],1),0,1),4,PINK)
+    hit("nowPlaying",375,329,556,80)
+    hit("nowPlaying",375,409,131,55)
+    local keys={"prevTrack","playTrack","nextTrack"}
+    for i,caption in ipairs({"L   Previous",U.paused and "Left   Play" or "Left   Pause","R   Next"}) do
+        local x=511+136*(i-1)
+        box(x,412,129,38,i==2 and PINK or 0x344c73)
+        label(caption,x+64,421,"ui",16,i==2 and NAVY or WHITE,"center",118)
+        hit(keys[i],x,408,129,55)
     end
 end
 function drawDesktop()
@@ -446,14 +540,20 @@ function drawDesktop()
         label(persistentText(562):gsub("%[#%]",str(completion())),88,51,"small",16,0xccd6ee,nil,208)
         hit("awards",0,0,310,88)
         local _,unread=mailList()
+        local notices=U.notices or collectNotices()
         for i,name in ipairs(apps) do
             local y=91+48*(i-1)
             if i==U.sel then box(0,y,310,48,0x5577a6,230) box(0,y,5,48,PINK) end
             img("os/"..icons[i].." icon",33,y+7,34,34)
-            label(loc(name),86,y+12,"ui",22,WHITE,nil,i==6 and 168 or 215)
-            if i==6 and unread>0 then label(tostring(unread),267,y+12,"head",21,PINK) end
+            local count=i==6 and unread or notices[i] or 0
+            label(loc(name),86,y+12,"ui",22,WHITE,nil,count>0 and 161 or 215)
+            if count>0 then
+                box(254,y+11,40,26,PINK)
+                label(tostring(count),274,y+14,"head",17,NAVY,"center")
+            end
             hit(i,0,y,310,48)
         end
+        if U.music and not U.drag then drawMiniPlayer() end
         if U.drag then
             local x1,y1,x2,y2=table.unpack(U.drag)
             local x,y,w,h=math.min(x1,x2),math.min(y1,y2),math.abs(x2-x1),math.abs(y2-y1)
@@ -465,7 +565,7 @@ function drawDesktop()
         end
         box(0,490,W,54,0x101b33,240)
         img("os/mes logo button color",19,499,47,37)
-        label(U.music and Songs[U.music][1] or "Metaverse Enterprise Solutions",80,508,"ui",18,WHITE,nil,302)
+        label(U.music and "Right   Open music" or "Metaverse Enterprise Solutions",80,508,"ui",18,WHITE,nil,302)
         local stamp=walltime()
         label(stamp:sub(-5),932,506,"ui",20,WHITE,"right")
         label(U.dragKeys and "D-pad  Resize     X  Finish     O  Cancel" or "X  Open    Start  DDLC    Square  Box    Triangle  Awards",839,508,"ui",16,0xc3cae0,"right",430)
@@ -533,7 +633,12 @@ function drawDesktop()
             if a then
                 local x,y=32+181*((j-1)%5),87+111*math.floor((j-1)/5)
                 box(x,y,167,94,0xced5e5)
-                if available(a[4]) then img("th/"..i,x+1,y+1,165,92)
+                if available(a[4]) then
+                    img("th/"..i,x+1,y+1,165,92)
+                    if unviewedArt(i) then
+                        box(x+122,y+5,40,20,ROSE)
+                        label("NEW",x+142,y+7,"head",13,WHITE,"center")
+                    end
                 else
                     border(x+74,y+29,18,23,0x8798ba,4)
                     box(x+69,y+41,28,21,0x8798ba) box(x+81,y+48,4,8,0xced5e5)

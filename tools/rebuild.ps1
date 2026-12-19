@@ -63,6 +63,7 @@ try {
     if ($Target -ne 'Normal') {
         if (!$VerifyOnly) {Invoke-PortPython build @('--qa')}
         Invoke-PortPython verify @('--qa')
+        Invoke-PortPython check_qa @('--built')
         Invoke-PortPython regress @('--built')
     }
     if ($Target -ne 'QA') {

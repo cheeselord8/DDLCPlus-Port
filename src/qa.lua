@@ -7,8 +7,30 @@ local qaList={
     "End of Act 1","Rigged menu","Weekend","Monika conversation","End of Equals",
     "Virtual desktop files","Corrupt poem word","Act 3 transition","Clear all ending","Early deletion",
     "Scene close-up","Respect expressions","Act 1 virtual image","Act 2 first file","Act 2 second file",
-    "Scripted traceback","Recording mode check","Rare title screen","Layered scene","Poetry from first word"
+    "Scripted traceback","Recording mode check","Rare title screen","Layered scene","Poetry from first word",
+    "Timed poem at word 19","Desktop boxes at 48","Music variants, Act 2",
+    "Timed file 1","Timed file 2","Timed file 3","Timed file 4","Timed file 5","Timed file 6","Timed file 7"
 }
+local originalClock=walltime
+local appointments={}
+for _,f in ipairs(Files) do
+    if f[3]~=0 or f[4]~=0 then appointments[#appointments+1]=f end
+end
+assert(#appointments==7)
+function walltime()
+    if U and U.clockCase and U.page=="files" then
+        local f=appointments[U.clockCase]
+        local stamp,_,_,seconds=originalClock()
+        return stamp,(f[3]+12)%24,(f[4]+(U.clockEarly and 1 or 0))%60,seconds
+    end
+    return originalClock()
+end
+local function testTime(n)
+    U.clockCase=n U.clockEarly=false
+    U.path=appointments[n][1]:match("^(.*[/])")
+    page("files")
+    log("QA FILE "..n.." "..appointments[n][1])
+end
 local function prepare(b,pc,act)
     G.p.playername="Player" G.p.playthrough=act or 0 G.p.autoload=""
     G.p.monika_kill=0
@@ -22,7 +44,7 @@ local function prepare(b,pc,act)
 end
 local function runQA(i)
     log("QA fixture "..i.." "..qaList[i])
-    U.aid=i~=1
+    U.aid=i~=1 U.clockCase=nil
     if i==1 then page(U.qaFrom,1)
     elseif i==2 then prepare("ch0_main",129)
     elseif i==3 or i==8 or i==9 or i==40 then
@@ -108,10 +130,29 @@ local function runQA(i)
         U.start=T U.ghost=true U.page="splash" G.p.seen_ghost_menu=1
         unlock("special_ghost") sound("ghostmenu",0)
     elseif i==39 then prepare("ch22_end",204,2)
+    elseif i==41 then
+        prepare("poem",0,0) S.v.chapter=0 S.stack={{"start",50,{}}}
+        G.unlocks.speed_poetry=nil
+        pump() assert(S.state=="dialog") advance(1)
+        assert(S.state=="poetry")
+        for n=1,18 do pickWord(1) end
+    elseif i==42 then
+        G.boxes=48 G.unlocks.draw_boxes=nil desktop(1)
+    elseif i==43 then
+        G.unlocks.act_2=true G.unlocks.candy_heartz_first=nil G.unlocks.candy_heartz=nil
+        G.loop=false desktop(5)
+    elseif i>=44 and i<=50 then
+        desktop(3) testTime(i-43)
     end
     if S then pump() end
 end
 function qaEvent(k)
+    if U.clockCase then
+        if U.page=="files" then
+            if k.select then U.clockEarly=not U.clockEarly return true end
+            if k.l or k.r then testTime((U.clockCase-1+(k.r and 1 or -1))%7+1) return true end
+        elseif U.page~="reader" then U.clockCase=nil end
+    end
     if U.page~="qa" then
         if k.select and (U.page=="title" or U.page=="desktop" or U.page=="pause") then
             U.qaFrom=U.page page("qa") return true
@@ -128,6 +169,10 @@ function drawQA()
         osWindow("QA checkpoints","QA profile only","X  Run fixture     L / R  Page     Select on title, desktop or pause")
         local off=((U.sel-1)//10)*10
         for i=1,10 do local n=i+off osRow(n,qaList[n],tostring(n),34,78+(i-1)*41,880,41,n==U.sel) end
+    elseif U.clockCase and U.page=="files" then
+        local _,h,m=walltime()
+        box(481,1,478,23,NAVY,240)
+        label(string.format("QA  •  TIME %d  /  %02d:%02d     Select  +1 min      L / R  Case",U.clockCase,h,m),721,4,"ui",14,WHITE,"center")
     else
         local text=U.aid and "QA  •  CHECKPOINT" or "QA  •  MANUAL"
         box(801,1,159,23,NAVY,214) label(text,880,4,"ui",14,WHITE,"center")
