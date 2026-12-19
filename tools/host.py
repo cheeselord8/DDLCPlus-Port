@@ -55,6 +55,10 @@ function walltime() return "2026-12-18  21:15",21,15,37 end
         if angle:
             im=im.rotate(-math.degrees(angle),resample=Image.Resampling.BILINEAR,expand=True)
             x+=(width-im.width)/2;y+=(height-im.height)/2
+        elif x!=int(x) or y!=int(y):
+            px,py=round(x),round(y)
+            im=im.transform(im.size,Image.Transform.AFFINE,(1,0,px-x,0,1,py-y),Image.Resampling.BILINEAR)
+            x,y=px,py
         self.img.alpha_composite(im,(int(x),int(y)))
     def rect(self,x,y,width,height,c,a):
         if self.img is None or width<1 or height<1:return

@@ -59,17 +59,18 @@ try {
 
     # Check source routes before assembling either executable.
     foreach($name in 'testvm','fullcheck','branches','check_credits'){Invoke-PortPython $name}
-    foreach($name in 'regress','campaign','check_features','check_library','check_controls'){Invoke-PortPython $name @('--normal')}
+    foreach($name in 'regress','campaign','check_features','check_library','check_controls','check_title'){Invoke-PortPython $name @('--normal')}
     if ($Target -ne 'Normal') {
         if (!$VerifyOnly) {Invoke-PortPython build @('--qa')}
         Invoke-PortPython verify @('--qa')
         Invoke-PortPython check_qa @('--built')
+        Invoke-PortPython check_title @('--built')
         Invoke-PortPython regress @('--built')
     }
     if ($Target -ne 'QA') {
         if (!$VerifyOnly) {Invoke-PortPython build}
         Invoke-PortPython verify
-        foreach($name in 'regress','campaign','check_features','check_library','check_controls'){Invoke-PortPython $name @('--normal','--built')}
+        foreach($name in 'regress','campaign','check_features','check_library','check_controls','check_title'){Invoke-PortPython $name @('--normal','--built')}
         Invoke-PortPython check_media @('--built')
         Invoke-PortPython check_scenes @('--built')
         Invoke-PortPython check_text @('--built')

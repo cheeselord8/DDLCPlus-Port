@@ -30,6 +30,10 @@ def report(path):
             min_fps=min(rates),max_fps=max(rates),peak_lua_kib=max(mem))
     if media:result['media']=media[-1]
     if mixer:result['mixer']=mixer[-1]
+    queue=[field(row) for row in find(r'AUDIO_QUEUE (.*)')]
+    motion=[field(row) for row in find(r'MOTION (.*)')]
+    if queue:result['audio_queue']=queue[-1]
+    if motion:result['motion']=motion
     return result
 
 if __name__=='__main__':
@@ -39,6 +43,8 @@ if __name__=='__main__':
         print(src.name,r['sha256'])
         print(r.get('timing'))
         print(r.get('media'),r.get('mixer'))
+        if 'audio_queue' in r:print('Audio queue',r['audio_queue'])
+        if 'motion' in r:print('Title',r['motion'][-1])
         print('Button events',r['button_events'],'touch',r['touch_events'],'released',r['releases'],'issues',len(r['errors']),'normal exit',r['normal_exit'])
         src.with_suffix('.stats.json').write_text(json.dumps(r,indent=2),encoding='utf-8')
         assert not r['errors'] and r['normal_exit'] and r['media']['misses']=='0'

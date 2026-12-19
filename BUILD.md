@@ -39,27 +39,40 @@ The supplied local Python environment includes UnityPy 1.25.4, TypeTreeGenerator
 
 The [playtest report](outputs/Playtest.html) opens locally. Keep it alongside the **runs**, **checks**, **DDLP00001** and **DDLPQ0001** folders. Its links point at the captured files and the manifests in this workspace. The [recovery notes](outputs/RECOVERY.md) identify the exact recordings and revision.
 
-- **tools/check_delivery.py** rechecks both VPKs, their rollback copies and the installation receipts. It works offline. Use **--initial** to check only the first player installation and its matching QA version.
+- **tools/check_delivery.py** rechecks both VPKs, their rollback copies and the installation receipts. It works offline. Use **tools/check_delivery.py outputs/runs/20261219-101859-969 --initial** to check only the first player installation and its matching QA version.
 - **tools/check_media.py --built** independently decodes every packaged image and audio stream in the shared archive. **tools/check_library.py --normal --built** opens each gallery entry, changes tracks and pages through all available messages using host-side unlocks. **tools/campaign.py --normal --built** checks that the player can earn all collection items.
 - **tools/analyze_session.py** validates a downloaded log and its saved SHA-256, then computes timing from in-game frame counts.
 - **tools/check_route.py** compares the regular game's saved and restored frames, checks the word grids, and verifies the four-act route in the regular log. **tools/check_snapshot.py** decodes archived slots and verifies their checksums.
 - **tools/check_vita.py** and **tools/story_step.py** send live, bounded inputs. **tools/observe_vita.py** only reads the running app. These require the registered bridge, a current PID and a checked foreground. The recorded command lists are historical evidence. Never replay a previous session blindly.
 
-### Rechecking the completed playtest
+### Rechecking the v1.0.1 update
 
-Run the following offline from the project root in PowerShell 7. These commands refer to the recorded sessions in **outputs/runs/20261219-101859-969** and **outputs/runs/20261218-213016-338**. Keep **work/run.txt** pointed to the former. Use the existing checks directory for this release. The report generator verifies the log summaries, SHA-256 files, linked screenshots, local links and package manifests. It also writes **outputs/Playtest.sha256** with digests for the page, its linked evidence and both VPKs. Its paths are relative to **outputs**.
+The title test samples the normal Lua draw commands, checks the diagonal dot repeat, measures per-frame movement and verifies that the touch areas stay fixed. Only the QA executable samples pixels from the rendered framebuffer. See [the title and sound test](TITLE-AUDIO.md) for results and the differences between the builds.
+
+From the original workspace, use these read-only checks to verify the two installed packages, the profile backups, the title frame intervals and the audio queue.
 
 ~~~powershell
 $py=(Get-Content work/python.txt -Raw).Trim()
 $env:PYTHONPATH="$pwd/work/pylib;$pwd/tools"
 $env:PYTHONUTF8='1'
-$run=(Get-Content work/run.txt -Raw).Trim()
-& $py -B tools/check_delivery.py
-& $py -B tools/check_route.py 323-regular-route
-& $py -B tools/check_plus.py 431-r2-regular-plus
+$run='outputs/runs/20261219-163757-374'
+& $py -B tools/check_delivery.py $run
+& $py -B tools/check_title_session.py "$run/022-qa-test.log" "$run/032-player-test.log"
+& $py -B tools/check_snapshot.py "$run/player-original" "$run/player-after"
+~~~
+
+### Rechecking the v1.0 playtest
+
+Run the following offline from the project root in PowerShell 7. These commands refer to the recorded sessions in **outputs/runs/20261219-101859-969** and **outputs/runs/20261218-213016-338**. The archived [original report](outputs/history/v1.0/Playtest.html), evidence and VPKs are under **outputs/history/v1.0**. Its checksum manifest uses paths relative to that directory. The old report generator and the two route scripts use the active session file. Run those only in a separate v1.0 workspace with the original run selected.
+
+~~~powershell
+$py=(Get-Content work/python.txt -Raw).Trim()
+$env:PYTHONPATH="$pwd/work/pylib;$pwd/tools"
+$env:PYTHONUTF8='1'
+$run='outputs/runs/20261219-101859-969'
+& $py -B tools/check_delivery.py $run
 & $py -B tools/check_snapshot.py "$run/DDLP00001-r2-regular-plus" "$run/DDLP00001-r2-branch" "$run/DDLP00001-r2-quick" "$run/DDLP00001-test-saves" "$run/QA6-saves"
 & $py -B tools/check_snapshot.py "$run/DDLP00001-clean" --fresh
-& $py -B tools/report.py 20261219-153744-764
 ~~~
 
 **check_plus.py** compares the two corrected paper backgrounds, checks the Side Story sequences and credits, and verifies the regular player's virtual resets, playlist, collection and slot behavior. It uses the 20 manually reviewed word selections in **word-picks.tsv** and the saved grid from the quick slot for the second score check. **check_delivery.py** also checks the final device readback and confirms that the last session stayed at the opening warning with no progress recorded.

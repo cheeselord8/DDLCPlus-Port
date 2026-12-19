@@ -195,19 +195,35 @@ function menuInput(k)
     elseif p=="slots" then slotInput(k)
     else desktopInput(k) end
 end
+-- Prepare one texture per frame during the still section of the splash.
+-- Skipping the splash still works because img resolves any remaining misses.
+local titleTextures={"gui/menu_bg","gui/menu_art_y","gui/menu_art_n","gui/menu_art_s",
+    "gui/menu_art_m","gui/main_menu","gui/logo","font/menu","font/hot","font/round","font/ui"}
+local function prepareTitle()
+    if not prepareImage or U.ghost or U.titleWarm>=#titleTextures then return end
+    U.titleWarm=U.titleWarm+1
+    local name=titleTextures[U.titleWarm]
+    local act=G.p.playthrough
+    if name=="gui/menu_art_s" and act~=0 and act~=4 then name="gui/menu_art_s_break" end
+    if name=="gui/menu_art_m" and act==4 then return end
+    local p=Tex[name]
+    if p then prepareImage(p[1],p[2]) end
+end
+local function floatingArt(name,x,y,w,h,phase,amplitude)
+    img(name,x+math.cos(phase)*amplitude*.26,y+math.sin(phase)*amplitude,w,h,nil,nil,true)
+end
 local function titleArt()
     local t=T-U.start
     local suffix=U.ghost and "_ghost" or ""
     local act=G.p.playthrough
     if U.ghost then box(0,0,W,H,0x151515) else movingDots() end
-    local drift=math.sin(t*2)*2
-    img("gui/menu_art_y"..suffix,448,21+drift,240,540)
-    img("gui/menu_art_n"..suffix,317,47-drift,200,540)
-    if act==0 or U.ghost or act==4 then img("gui/menu_art_s"..suffix,220,88+drift,206,540)
-    else img("gui/menu_art_s_break",203,89+drift,300,540) end
-    if act~=4 then img("gui/menu_art_m"..suffix,551,16-drift,448,803) end
+    floatingArt("gui/menu_art_y"..suffix,448,21,240,540,t*1.80+.35,5)
+    floatingArt("gui/menu_art_n"..suffix,317,47,200,540,t*2.08+2.7,5)
+    if act==0 or U.ghost or act==4 then floatingArt("gui/menu_art_s"..suffix,220,88,206,540,t*1.96+1.1,5.5)
+    else floatingArt("gui/menu_art_s_break",203,89,300,540,t*1.96+1.1,5.5) end
+    if act~=4 then floatingArt("gui/menu_art_m"..suffix,551,16,448,803,t*1.72+3.4,6) end
     img("gui/main_menu",0,0,960,544)
-    img("gui/logo",18,3+drift,220,220)
+    floatingArt("gui/logo",18,3,220,220,t*1.85,2.5)
     for i,v in ipairs(titleActions) do
         local y=248+46*(i-1)
         if i==1 and act==1 then v="x+x+?/.&!x" end
@@ -308,6 +324,7 @@ function drawMenu()
     elseif p=="splash" then
         local t=T-U.start
         box(0,0,W,H,U.ghost and 0 or WHITE)
+        if t>=.6 and t<=2.8 then prepareTitle() end
         if U.ghost then
             if t>1 then label("END",480,234,"mono",51,WHITE,"center") end
         elseif t<=3.5 then cover("bg/splash-comp",clamp(math.min(t,3.5-t)*510,0,255))

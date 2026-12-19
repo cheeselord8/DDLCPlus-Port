@@ -325,7 +325,7 @@ function startDDLC(splash)
         S=nil G.flags.early=true U.page="early" U.sel=1 stopAudio(0) sound("s_kill_early_bgm",0) U.early=T
     else
         S=nil U.page="title" U.sel=1 U.auto=false U.skip=false U.hidden=false
-        U.start=T U.ghost=G.p.playthrough==2 and not truth(G.p.seen_ghost_menu) and math.random(64)==1
+        U.titleWarm=0 U.start=T U.ghost=G.p.playthrough==2 and not truth(G.p.seen_ghost_menu) and math.random(64)==1
         G.allowS=false
         if U.ghost then G.p.seen_ghost_menu=1 unlock("special_ghost") sound("ghostmenu",0) else sound("t1",0) end
         if (splash and not G.settings.shortIntro) or U.ghost then

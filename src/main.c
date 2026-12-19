@@ -110,10 +110,52 @@ static void openlibs(lua_State *L){
     for(const luaL_Reg *lib=libs;lib->name;lib++){luaL_requiref(L,lib->name,lib->func,1);lua_pop(L,1);}
     lua_register(L,"alog",l_log);lua_register(L,"walltime",l_wall);lua_register(L,"writefile",l_write);lua_register(L,"readfile",l_read);
 }
+#ifdef QA
+// Check real GPU output. Only sample an uninterrupted, stable title screen.
+// The three regions cover the front portrait, the logo and the dotted sky.
+static void sample_title(lua_State *L,double t){
+    static unsigned frames,changes[3],previous[3],slow,worst;
+    static double start,prev;
+    lua_getglobal(L,"U");
+    int title=0;
+    if(lua_istable(L,-1)){
+        lua_getfield(L,-1,"page");
+        const char *page=lua_tostring(L,-1);
+        title=page && !strcmp(page,"title");
+        lua_pop(L,1);
+    }
+    lua_pop(L,1);
+    if(!title){frames=0;return;}
+    if(frames>=607)return;
+    if(++frames<7)return;
+    vita2d_wait_rendering_done();
+    const uint32_t *fb=vita2d_get_current_fb();
+    if(!fb)return;
+    const unsigned origin[3][2]={{681,113},{50,62},{810,28}};
+    if(frames==7){start=t;worst=slow=0;memset(changes,0,sizeof(changes));}
+    else{
+        unsigned us=(t-prev)*1e6+.5;
+        if(us>worst)worst=us;
+        if(us>25000)slow++;
+    }
+    prev=t;
+    for(int r=0;r<3;r++){
+        unsigned hash=2166136261u;
+        for(int y=0;y<60;y+=5)for(int x=0;x<65;x+=5)
+            hash=(hash^fb[(origin[r][1]+y)*960+origin[r][0]+x])*16777619u;
+        if(frames>7 && previous[r]!=hash)changes[r]++;
+        previous[r]=hash;
+    }
+    if(frames==127 || frames==607)
+        tracef("MOTION frames=%u elapsed_ms=%.2f portrait_changes=%u logo_changes=%u dots_changes=%u over_25ms=%u worst_us=%u",
+            frames-7,(t-start)*1000,changes[0],changes[1],changes[2],slow,worst);
+}
+#endif
 int main(void){
     sceIoMkdir(DIR,0777);
     logfile=fopen(DIR "/session.log","w");
     tracef("START %s build=%s",DIR,BUILD);
+    tracef("REVISION motion-audio-r1");
     vita2d_init_advanced(2*1024*1024);
     vita2d_set_clear_color(RGBA8(17,24,44,255));
     vita2d_texture_set_alloc_memblock_type(SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE);
@@ -152,6 +194,9 @@ int main(void){
         vita2d_end_drawing();vita2d_swap_buffers();
         if(result!=LUA_OK)return fatal(L);
         int exit=lua_toboolean(L,-1);lua_pop(L,1);
+#ifdef QA
+        sample_title(L,t);
+#endif
         prev=t;pressed=b;lastTouch=tap;frame++;
         media_frame_end();
         if(exit)break;

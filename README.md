@@ -2,6 +2,12 @@
 
 This personal homebrew adaptation runs locally on the Vita. It uses VitaSDK, Vita2D and a Lua 5.4 interpreter, with the story, music, art and localization data converted from the PC copy in this project. The installed game can run without this computer, Wi-Fi or the control bridge.
 
+## Version 1.0.1
+
+This update fixes speaker rumble and makes the title artwork float smoothly. It uses the same bubble, media and save format as v1.0. The Vita still displays **01.00**. To identify the update, look for `REVISION motion-audio-r1` near the top of `ux0:data/DDLP00001/session.log` after launch.
+
+For a normal playthrough, install only **DDLP00001.vpk** from the [private release](https://github.com/cheeselord8/ddlcplusport/releases/tag/v1.0.1). Keep your existing saves. The separate **profile.sav** is an optional 100% profile with spoilers. It replaces the active profile, so back up the entire **ux0:data/DDLP00001/** folder before using it.
+
 ## Starting the game
 
 Start **DDLC Plus!** from LiveArea for ordinary play. Its title ID is **DDLP00001**. The other bubble, **DDLC Plus QA** (DDLPQ0001), has its own saves, a test label in the upper right, and chapter shortcuts. For an unspoiled game, leave that bubble alone.
@@ -56,4 +62,4 @@ The desktop and menus use a Vita-specific layout. The game reads the supplied st
 
 ## Local development
 
-The game data and builds are personal copies. Keep the PC game, extracted assets and packages in this workspace and on your device. The [build notes](BUILD.md) describe the supplied tools. The [playtest report](outputs/Playtest.html) and [recovery notes](outputs/RECOVERY.md) include story spoilers.
+The game data and builds are personal copies. Keep the PC game, extracted assets and packages in this workspace and on your device. The [build notes](BUILD.md) describe the supplied tools. The [v1.0.1 test results](TITLE-AUDIO.md) cover the rendering and audio changes. In the original workspace, the [v1.0 playtest report](outputs/history/v1.0/Playtest.html) and [recovery notes](outputs/RECOVERY.md) include story spoilers.

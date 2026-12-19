@@ -16,7 +16,7 @@ function artCamera(zoom,dx,dy,pivot,angle)
     cam={z=zoom,x=480+(dx or 0),y=272+(dy or 0)+(.5-(pivot or .5))*540*(zoom-1),
          s=math.sin(angle or 0),c=math.cos(angle or 0),r=angle or 0}
 end
-function img(name,x,y,w,h,a,c)
+function img(name,x,y,w,h,a,c,smooth)
     local p=Tex[name]
     if not p then return false end
     w=w or p[3] h=h or p[4]
@@ -27,7 +27,7 @@ function img(name,x,y,w,h,a,c)
         w=w*cam.z h=h*cam.z
         x=cam.x+dx*cam.c-dy*cam.s-w*.5 y=cam.y+dx*cam.s+dy*cam.c-h*.5
     end
-    blit(p[1],p[2],round(x),round(y),round(w),round(h),c or WHITE,a or 255,0,0,0,0,cam and cam.r or 0)
+    blit(p[1],p[2],smooth and x or round(x),smooth and y or round(y),round(w),round(h),c or WHITE,a or 255,0,0,0,0,cam and cam.r or 0)
     return true
 end
 function cover(name,alpha)
@@ -190,8 +190,9 @@ function osWindow(title,sub,hint)
     hit("back",840,501,120,43)
 end
 function movingDots()
-    local x=math.floor((T*12)%48)
-    img("gui/menu_bg",-54+x,-30+x/2,1050,1004)
+    -- One diagonal repeat of the scaled checkerboard every three seconds.
+    local d=(T%3)*(76/3)
+    img("gui/menu_bg",-6-d,-6-d,1050,1004,nil,nil,true)
 end
 function panel(title,footer)
     movingDots()

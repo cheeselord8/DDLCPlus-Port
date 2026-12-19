@@ -9,13 +9,24 @@ def one(root,mask,needle):
     assert len(paths)==1,(mask,paths)
     print(paths[0].name)
     return paths[0].read_text(encoding="utf-8-sig")
-def verify(run,*,initial=False):
+def package_root():
+    archive=Path('outputs/history/v1.0')
+    return archive if (archive/'Playtest.sha256').is_file() else Path('outputs')
+
+
+def verify(run,*,initial=False,title_update=False):
     versions=[('DDLPQ0001','QA5'),('DDLP00001','Normal-01.00')]
     final=[('DDLPQ0001','QA6'),('DDLP00001','Normal-01.00-r2')]
+    root=package_root()
+    if title_update:
+        assert not initial
+        root=Path('outputs')
+        versions=final
+        final=[('DDLPQ0001','QA7'),('DDLP00001','Normal-01.00-motion-r1')]
     prior={}
     for title,backup in versions+([] if initial else final):
         copy=Path('outputs/rollback')/backup
-        local=Path('outputs')/title if (title,backup) in final else copy
+        local=root/title if (title,backup) in final else copy
         json_file=title+'.json'
         package=title+'.vpk'
         meta=json.loads((local/json_file).read_text())
@@ -29,7 +40,13 @@ def verify(run,*,initial=False):
             assert sorted(members)==sorted(vpk.namelist())
             assert all(hashlib.sha256(vpk.read(k)).hexdigest()==v for k,v in members.items())
         if (title,backup) in final:
-            after(run,meta,prior[title])
+            after(run,meta,prior[title],title_update=title_update)
+        elif title_update:
+            # The install receipts for this patch include the full preflight.
+            # Check the prior package here and those device hashes in after().
+            prior[title]=meta
+            print('PASS baseline package',title,backup,full)
+            continue
         elif title=='DDLP00001':
             name=title+'-'+full[:12]+'.vpk'
             vacant=one(run,name+'.vacant.txt',full)
@@ -55,7 +72,7 @@ def hashes(receipt,members):
         matches=[line for line in receipt.splitlines() if line.startswith(k+' OK job ') and line.endswith('rc=0x00000000 '+v)]
         assert len(matches)==1 and ' sha256 done ' in matches[0],(k,v)
 
-def after(run,meta,initial):
+def after(run,meta,initial,*,title_update=False):
     title=meta['id']
     full=meta['sha256']
     prior=initial['sha256']
@@ -65,9 +82,10 @@ def after(run,meta,initial):
     assert [n for n in files if old[n]!=files[n]]==['eboot.bin']
     newbin=files['eboot.bin']
     if title=='DDLPQ0001':
-        move=one(run,'QA5-Install-*.txt','Verified '+title+' '+newbin)
+        previous,current=('QA6','QA7') if title_update else ('QA5','QA6')
+        move=one(run,previous+'-Install-*.txt','Verified '+title+' '+newbin)
         hashes(move,old)
-        hashes(one(run,'QA6-Backup-*.txt',full),files)
+        hashes(one(run,current+'-Backup-*.txt',full),files)
     else:
         pre=one(run,'player-Prepare.txt',prior+' '+full)
         hashes(pre,old)
@@ -77,12 +95,39 @@ def after(run,meta,initial):
         hashes(update,{'Staged copy':newbin,'Preserved':old['eboot.bin'],'Activated':newbin})
         receipt=one(run,'player-Verify.txt','Verified '+title+' '+full)
         hashes(receipt,dict(files,Preserved=old['eboot.bin']))
-        data=run/'DDLP00001-before-paper'
+        data=run/('player-original' if title_update else 'DDLP00001-before-paper')
         for line in (data/'hashes.txt').read_text().splitlines():
             h,n=line.split()
             assert h.lower()==digest(data/n)
             for record in [pre,update,receipt]:hashes(record,{n:h.lower()})
-        print('Original test saves agree before and after the rendering correction')
+        print('Original saves agree before and after installation')
+
+
+def check_updated_saves(run):
+    """Compare decoded profiles, since ordinary persistence can reorder Lua keys."""
+    from host import Host
+    from check_snapshot import inspect
+    before=run/'player-original'
+    after=run/'player-after'
+    inspect(before)
+    inspect(after)
+    def slots(folder):
+        return {p.name:digest(p) for p in folder.glob('slot*') if p.suffix in ('.sav','.bak')}
+    assert slots(before)==slots(after)
+    h=Host(qa=False,source=True)
+    same=h.lua.eval("""function(a,b)
+        local function equal(x,y)
+            if type(x)~=type(y) then return false end
+            if type(x)~='table' then return x==y end
+            for k,v in pairs(x) do if not equal(v,y[k]) then return false end end
+            for k in pairs(y) do if x[k]==nil then return false end end
+            return true
+        end
+        return equal(decode(a),decode(b))
+    end""")
+    a,b=[(folder/'profile.sav').read_bytes() for folder in (before,after)]
+    assert same(a[8:],b[8:]),'Check player changes during the handheld test'
+    print('PASS all player data and settings match after the title test, identical bytes:',a==b)
 
 
 def final_check(run):
@@ -93,7 +138,7 @@ def final_check(run):
     assert receipt.rstrip().endswith('PASS both packages, clean player profile, last session log and archived test files')
     files={}
     for title in ('DDLP00001','DDLPQ0001'):
-        manifest=json.loads((Path('outputs')/title/(title+'.json')).read_text(encoding='utf-8'))
+        manifest=json.loads((package_root()/title/(title+'.json')).read_text(encoding='utf-8'))
         assert len(manifest['members'])==8
         files.update({'ux0:app/'+title+'/'+k:v for k,v in manifest['members'].items()})
     player='ux0:data/DDLP00001/'
@@ -126,5 +171,7 @@ def final_check(run):
 if __name__=='__main__':
     args=[x for x in sys.argv[1:] if x!='--initial']
     run=Path(args[0]) if args else Path(Path('work/run.txt').read_text(encoding='utf-8-sig').strip())
-    verify(run,initial='--initial' in sys.argv)
-    if '--initial' not in sys.argv:final_check(run)
+    title_update=(run/'player-original').is_dir() and (run/'qa-original').is_dir()
+    verify(run,initial='--initial' in sys.argv,title_update=title_update)
+    if title_update:check_updated_saves(run)
+    elif '--initial' not in sys.argv:final_check(run)

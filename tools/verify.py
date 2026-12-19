@@ -31,7 +31,7 @@ def main():
     LuaRuntime().compile(expected)
     elf=(out/'game.elf').read_bytes()
     assert expected in elf and elf.startswith(b'\x7fELF')
-    for needle in (b'QA fixture ',b'QA checkpoints',b'QA FILE ',b'Timed poem at word 19',b'function qaEvent',b'function drawQA',b'ux0:data/DDLPQ0001'):
+    for needle in (b'MOTION frames=',b'QA fixture ',b'QA checkpoints',b'QA FILE ',b'Timed poem at word 19',b'function qaEvent',b'function drawQA',b'ux0:data/DDLPQ0001'):
         assert (needle in elf)==qa,needle
     assert (b'ux0:data/DDLP00001' in elf)==(not qa)
     for k in ('hidden.png','locales.bin'):
