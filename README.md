@@ -2,7 +2,7 @@
   <img src="docs/images/ddlc-plus-logo.png" alt="Doki Doki Literature Club Plus!" width="240">
 </p>
 
-# DDLC Plus! for PlayStation Vita
+# Doki Doki Literature Club Plus! for PlayStation Vita
 
 ◦This port is unofficial homebrew project and is not affiliated with Team Salvato. Please support the official game. You can get Doki Doki Literature Club Plus on an official platform at: https://ddlc.plus/
 
