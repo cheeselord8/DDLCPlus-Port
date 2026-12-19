@@ -1,0 +1,37 @@
+# Local build and verification
+
+Run the following from the supplied workspace in PowerShell 7. These commands do not connect to a Vita.
+
+~~~powershell
+Set-Location -LiteralPath 'C:\Users\captain\Documents\ports\ddlcplusport'
+.\tools\rebuild.ps1 -Target Both -VerifyOnly
+~~~
+
+Verification uses the last generated ARM ELF, embedded Lua, generated media and VPKs in this workspace. The script rehashes the original PC files, runs the branch, scene, timing, controls, language and collection tests, reads each package's SFO, checks the bytes of all eight entries and checks the title-specific save paths. Only the QA build includes the test selector and artificial clock. Look for individual logs in the new timestamped directory under **outputs/checks**.
+
+## Building locally
+
+~~~powershell
+# Update a test package from edited Lua or C sources.
+.\tools\rebuild.ps1 -Target QA
+# Recompile both packages using the already converted game data.
+.\tools\rebuild.ps1 -Target Both
+# Refresh script and localization bundles after changing the compiler.
+.\tools\rebuild.ps1 -Target Both -Regenerate
+~~~
+
+The normal package is **outputs/DDLP00001/DDLP00001.vpk**. The test package is **outputs/DDLPQ0001/DDLPQ0001.vpk**. The adjacent JSON manifests include each package and member digest. Each build may receive a different whole-package hash because ZIP metadata includes file timestamps. Script data, generated files and build tools are also version sensitive. Verified earlier packages are in **outputs/rollback**, and the local builder moves superseded package copies to **work/archive**.
+
+This is a workspace build. Keep the **work**, **third_party**, **outputs/source.sha256** and **Doki-Doki Literature Club Plus!** paths. These resources are intentionally excluded from the Git history. The code uses the Python executable recorded in **work/python.txt**, locally installed modules in **work/pylib**, the existing native VitaSDK toolchain in the setup project and the compiled shader objects under **third_party/libvita2d**. Use **-Sdk** or **-Python** to pass an alternative local path. Dependencies include Lua 5.4.8, Vita2D, stb_image and stb_vorbis. See **third_party/NOTICE.txt** for attribution.
+
+## Recreating the conversion
+
+For a fresh conversion, use a separate working copy with the same PC files, toolchain, local libraries and starting manifest. Run **.\tools\rebuild.ps1 -Target Both -Extract** there. This regenerates files inside the local work directory and reuses previously converted sound files and decompiled metadata if present. The complete extraction path is specific to the user's PC version. The incremental builds and verification commands above are the path used for iteration.
+
+The supplied local Python environment includes UnityPy 1.25.4, TypeTreeGeneratorAPI 0.0.10, Pillow 13.0.0, Lupa 2.9, fontTools 4.69.1 and imageio-ffmpeg 0.8.2. The original managed assemblies were inspected with local ILSpy command-line tools 11.3.0.10298 in **work/ilspy**.
+
+1. **inventory.py**, **extract.py** and **parse.py** read the local Unity objects, script tables and metadata. **art.py** rebuilds sprite positions and **audio.py** prepares the compressed audio.
+2. **compile_game.py**, **credits.py**, **textkeys.py** and **locales.py** turn the story, data tables, credits and translations into indexed data. **pack.py** lays out the bounded media archive. **live.py** prepares the icons and LiveArea.
+3. **build.py** compiles the native engine, the selected Lua components and linked data with the VitaSDK. It creates a safe-mode executable and VPK with native Vita metadata. **verify.py** verifies the contents and the separation between player and QA code.
+4. **src/main.c**, **media.c** and **text.h** implement controller and front touch input, clip playback, texture caching, font rendering and save I/O. **src/vm.lua** is the story interpreter. **state.lua** handles state and slots, **locale.lua** loads translations, **draw.lua**, **effects.lua** and **play.lua** render the game, and **menu.lua**, **desktop.lua** and **app.lua** manage interaction. **qa.lua** is included exclusively for DDLPQ0001.
+
