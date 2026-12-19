@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/ddlc-plus-logo.png" alt="Doki Doki Literature Club Plus!" width="240">
+</p>
+
 # DDLC Plus! for PlayStation Vita
 
 *Second bubble, DDLC Plus QA (DDLPQ0001) is a test place that has its own separate saves, a test label in the corner and chapter shortcuts, so skip it if you don't want spoilers.*
